@@ -1,6 +1,6 @@
 'use strict';
 
-// 지금 방송 중인 프로그램 (KBS · MBC · SBS 공식 웹 플레이어가 쓰는 편성 API를 서버에서 모아 전달)
+// 지금 방송 중인 프로그램 (KBS · MBC · SBS · CBS 공식 웹 플레이어가 쓰는 편성 API를 서버에서 모아 전달)
 // GET /api/onair → { ok, programs: { 'mbc-mfm': { title, start, end, host }, ... } }
 
 const https = require('https');
@@ -8,22 +8,28 @@ const { URL } = require('url');
 
 const REQUEST_TIMEOUT_MS = 4000;
 const MAX_BYTES = 524288;
+const CBS_MAX_BYTES = 3 * 1024 * 1024; // CBS 편성표는 프로그램 상세까지 포함해 약 600KB
 const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
 const KBS_CHANNELS = { '21': 'kbs-1radio', '22': 'kbs-2radio', '24': 'kbs-1fm', '25': 'kbs-2fm' };
 const KBS_URL = 'https://static.api.kbs.co.kr/mediafactory/v1/schedule/onair_now?rtype=json&local_station_code=00&channel_code=' +
   Object.keys(KBS_CHANNELS).join(',');
 
-// 앞의 값부터 시도해서 편성이 나오는 이름을 사용
+// control.imbc.com sType 값 (모르는 값은 올댓뮤직 편성이 돌아오므로 정확히 지정)
 const MBC_CHANNELS = {
-  'mbc-mfm': ['FM4U'],
-  'mbc-sfm': ['STFM', 'SFM'],
-  'mbc-chm': ['CHM', 'CHAMP']
+  'mbc-mfm': 'FM4U',
+  'mbc-sfm': 'FM',
+  'mbc-chm': 'CHAM'
 };
 
+const SBS_CHANNELS = { S07: 'sbs-powerfm', S08: 'sbs-lovefm', S19: 'sbs-gorillam' };
 const SBS_URL = 'https://static.apis.sbs.co.kr/play-api/1.0/onair/channels?v_type=2&platform=pcweb&protocol=hls&ssl=Y&jwt-token=';
 
-function fetchJson(urlStr, referer) {
+const CBS_URL = 'https://www.cbs.co.kr/schedule/radio/ajax';
+const CBS_CHANNELS = { fm: 'cbs-sfm', musicfm: 'cbs-music', joy4u: 'cbs-joy4u' };
+
+function fetchJson(urlStr, referer, maxBytes) {
+  const limit = maxBytes || MAX_BYTES;
   return new Promise((resolve, reject) => {
     const parsed = new URL(urlStr);
     const headers = { 'User-Agent': UA, Accept: 'application/json, text/plain, */*', 'Accept-Language': 'ko-KR,ko;q=0.9' };
@@ -38,7 +44,7 @@ function fetchJson(urlStr, referer) {
         let total = 0;
         res.on('data', (chunk) => {
           total += chunk.length;
-          if (total > MAX_BYTES) {
+          if (total > limit) {
             req.destroy(new Error('too_large'));
             return;
           }
@@ -125,23 +131,15 @@ async function loadKbs(nowMin) {
   return out;
 }
 
-async function loadMbcChannel(sTypes, nowMin) {
-  for (const sType of sTypes) {
-    let list;
-    try {
-      list = await fetchJson('https://control.imbc.com/Schedule/Radio?sType=' + encodeURIComponent(sType), 'https://mini.imbc.com/');
-    } catch (err) {
-      continue;
-    }
-    if (!Array.isArray(list) || !list.length) continue;
-    const today = list.filter((p) => p && p.IsToday !== 'N');
-    const pool = today.length ? today : list;
-    const current = pool.find((p) => p.IsOnAirNow === 'Y') ||
-      pool.find((p) => isNowWithin(toMinutes(p.StartTime), toMinutes(p.EndTime), nowMin));
-    if (!current) return null;
-    return makeProgram(current.Title || current.SubTitle, toMinutes(current.StartTime), toMinutes(current.EndTime), current.Players);
-  }
-  return null;
+async function loadMbcChannel(sType, nowMin) {
+  const list = await fetchJson('https://control.imbc.com/Schedule/Radio?sType=' + encodeURIComponent(sType), 'https://mini.imbc.com/');
+  if (!Array.isArray(list) || !list.length) return null;
+  const today = list.filter((p) => p && p.IsToday !== 'N');
+  const pool = today.length ? today : list;
+  const current = pool.find((p) => p.IsOnAirNow === 'Y') ||
+    pool.find((p) => isNowWithin(toMinutes(p.StartTime), toMinutes(p.EndTime), nowMin));
+  if (!current) return null;
+  return makeProgram(current.Title || current.SubTitle, toMinutes(current.StartTime), toMinutes(current.EndTime), current.Players);
 }
 
 async function loadMbc(nowMin) {
@@ -156,11 +154,7 @@ async function loadMbc(nowMin) {
 
 function sbsKeyFor(ch) {
   const id = String(ch.channelid || '').toUpperCase();
-  const name = String(ch.channelname || '').toUpperCase();
-  if (id === 'S07' || name.includes('POWER')) return 'sbs-powerfm';
-  if (name.includes('LOVE')) return 'sbs-lovefm';
-  if (name.includes('고릴라') || name.includes('GORILLA') || name.includes('DMB')) return 'sbs-gorillam';
-  return '';
+  return SBS_CHANNELS[id] || '';
 }
 
 async function loadSbs() {
@@ -182,6 +176,25 @@ async function loadSbs() {
   return out;
 }
 
+function kstDateString() {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+async function loadCbs(nowMin) {
+  const out = {};
+  const data = await fetchJson(CBS_URL, 'https://www.cbs.co.kr/radio', CBS_MAX_BYTES);
+  const today = kstDateString();
+  Object.keys(CBS_CHANNELS).forEach((group) => {
+    const list = data && Array.isArray(data[group]) ? data[group] : [];
+    const pool = list.filter((p) => p && (!p.date || p.date === today));
+    const current = pool.find((p) => isNowWithin(toMinutes(p.startTime), toMinutes(p.endTime), nowMin));
+    if (!current) return;
+    const program = makeProgram(current.name, toMinutes(current.startTime), toMinutes(current.endTime), current.mc);
+    if (program) out[CBS_CHANNELS[group]] = program;
+  });
+  return out;
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
@@ -192,10 +205,10 @@ module.exports = async function handler(req, res) {
   }
 
   const nowMin = kstMinutesNow();
-  const settled = await Promise.allSettled([loadKbs(nowMin), loadMbc(nowMin), loadSbs()]);
+  const settled = await Promise.allSettled([loadKbs(nowMin), loadMbc(nowMin), loadSbs(), loadCbs(nowMin)]);
   const programs = {};
   const failed = [];
-  ['kbs', 'mbc', 'sbs'].forEach((name, i) => {
+  ['kbs', 'mbc', 'sbs', 'cbs'].forEach((name, i) => {
     if (settled[i].status === 'fulfilled') {
       Object.assign(programs, settled[i].value);
     } else {

@@ -912,7 +912,9 @@
         sleepEndAt: 0,
         sleepTimerId: null,
         preFadeVolume: 0.85,
-        deferredInstallPrompt: null
+        deferredInstallPrompt: null,
+        onAir: {}, // streamKey → { title, start, end, host } 지금 방송 중인 프로그램
+        onAirFetchedAt: 0
       };
 
       let hlsInstance = null;
@@ -1380,7 +1382,7 @@
             : station.name;
           const msArtist = np && np.display
             ? (np.artist ? np.artist + ' · ' + station.name : station.name)
-            : (station.subtitle || '한국 라디오');
+            : (getOnAirProgram(station) ? getOnAirProgram(station).title : (station.subtitle || '한국 라디오'));
           const msAlbum = np && np.display
             ? station.name + ' · WaveFree 한국 라디오'
             : 'WaveFree 한국 라디오';
@@ -1402,6 +1404,116 @@
         } catch (err) {
           // Ignore unsupported browser
         }
+      }
+
+      // =========================================================================
+      // 7-A. 지금 방송 중인 프로그램 (/api/onair: KBS · MBC · SBS · CBS 편성)
+      // =========================================================================
+      const ONAIR_REFRESH_MS = 60000;
+      // streamKey가 없는 채널은 id로 연결
+      const ONAIR_KEYS_BY_ID = {
+        'kr-cbs-music': 'cbs-music',
+        'kr-cbs-sfm': 'cbs-sfm',
+        'kr-cbs-joy4u': 'cbs-joy4u'
+      };
+      let onAirInFlight = false;
+
+      function stationOnAirKey(st) {
+        if (!st) return '';
+        return ONAIR_KEYS_BY_ID[st.id] || detectDynamicStreamKey(st) || '';
+      }
+
+      function kstMinutesNow() {
+        const d = new Date(Date.now() + 9 * 3600 * 1000);
+        return d.getUTCHours() * 60 + d.getUTCMinutes();
+      }
+
+      function hmToMinutes(hm) {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || ''));
+        return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+      }
+
+      // 끝난 프로그램은 표시하지 않음 (다음 갱신 전까지 대표 문구로 대체)
+      function isProgramStillOn(prog) {
+        const start = hmToMinutes(prog.start);
+        let end = hmToMinutes(prog.end);
+        if (start === null || end === null) return true;
+        if (end <= start) end += 1440;
+        const now = kstMinutesNow();
+        return (now >= start && now < end) || (now + 1440 >= start && now + 1440 < end);
+      }
+
+      function getOnAirProgram(st) {
+        const key = stationOnAirKey(st);
+        const prog = key && state.onAir ? state.onAir[key] : null;
+        if (!prog || !prog.title) return null;
+        return isProgramStillOn(prog) ? prog : null;
+      }
+
+      function buildRowSubtitleHtml(st) {
+        const prog = getOnAirProgram(st);
+        const bitrate = st.bitrate ? ' · ' + esc(st.bitrate) + 'k' : '';
+        if (prog) {
+          return '<span class="text-tossRed font-bold text-[10px] mr-1 align-[1px]">ON AIR</span>' + esc(prog.title) + bitrate;
+        }
+        return esc(st.subtitle || '한국 라디오') + bitrate;
+      }
+
+      function getPlayerSubtitle(st) {
+        const prog = getOnAirProgram(st);
+        if (prog) {
+          return '지금 방송 · ' + prog.title + (prog.start && prog.end ? ' (' + prog.start + '~' + prog.end + ')' : '');
+        }
+        return st.subtitle || '한국 실시간 라디오';
+      }
+
+      // 목록 전체를 다시 그리지 않고 부제만 바꿈 (즐겨찾기 끌기 중에도 안전)
+      function applyOnAirToDom() {
+        stationListEl.querySelectorAll('[data-sub-for]').forEach(function (el) {
+          const st = findStationById(el.getAttribute('data-sub-for'));
+          if (st) el.innerHTML = buildRowSubtitleHtml(st);
+        });
+        if (state.currentStation) {
+          nowSubtitle.textContent = getPlayerSubtitle(state.currentStation);
+          if (!(state.nowPlaying && state.nowPlaying.display)) updateMediaSession(state.currentStation);
+        }
+      }
+
+      async function refreshOnAir(force) {
+        if (onAirInFlight) return;
+        if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+        if (!force && Date.now() - state.onAirFetchedAt < ONAIR_REFRESH_MS - 5000) return;
+        onAirInFlight = true;
+        try {
+          const controller = new AbortController();
+          const timer = window.setTimeout(function () { controller.abort(); }, 8000);
+          const res = await fetch('/api/onair', { headers: { Accept: 'application/json' }, signal: controller.signal });
+          window.clearTimeout(timer);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && data.ok && data.programs && typeof data.programs === 'object') {
+            state.onAir = data.programs;
+            state.onAirFetchedAt = Date.now();
+            applyOnAirToDom();
+          }
+        } catch (err) {
+          // 실패하면 대표 프로그램 문구가 그대로 보임
+        } finally {
+          onAirInFlight = false;
+        }
+      }
+
+      function startOnAirWatcher() {
+        refreshOnAir(true);
+        window.setInterval(function () {
+          // 화면이 보이거나 재생 중(잠금화면 표시용)일 때만 갱신
+          if (document.visibilityState === 'visible' || state.playbackState === 'playing') {
+            refreshOnAir(false);
+          }
+        }, ONAIR_REFRESH_MS);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') refreshOnAir(false);
+        });
       }
 
       // =========================================================================
@@ -2361,7 +2473,7 @@
         }
 
         nowTitle.textContent = st.name;
-        nowSubtitle.textContent = st.subtitle || '한국 실시간 라디오';
+        nowSubtitle.textContent = getPlayerSubtitle(st);
         nowInitials.textContent = st.badge || getBadgeText(st.name);
         nowBadge.className = 'relative w-16 h-16 rounded-[20px] flex items-center justify-center shrink-0 font-extrabold text-lg tracking-tight overflow-hidden ' + (st.badgeBg || 'bg-tossBlueSoft text-tossBlue');
 
@@ -2517,7 +2629,7 @@
                   '<div class="flex items-center gap-1.5">' +
                     '<p class="text-[15px] font-bold truncate ' + (isCurrent ? 'text-tossBlue' : 'text-tossInk') + '">' + esc(st.name) + '</p>' +
                   '</div>' +
-                  '<p class="text-[12px] text-tossSub truncate mt-0.5">' + esc(st.subtitle || '한국 라디오') + (st.bitrate ? ' · ' + esc(st.bitrate) + 'k' : '') + '</p>' +
+                  '<p class="text-[12px] text-tossSub truncate mt-0.5" data-sub-for="' + esc(st.id) + '">' + buildRowSubtitleHtml(st) + '</p>' +
                 '</div>' +
               '</div>' +
               '<div class="flex items-center ' + (canReorderFav ? 'gap-0.5' : 'gap-1') + ' shrink-0">' +
@@ -2858,6 +2970,8 @@
         if (launch.transfer) {
           window.setTimeout(function () { offerTransferImport(launch.transfer); }, 400);
         }
+
+        startOnAirWatcher();
 
         loadKoreanDirectory(false);
       }
