@@ -2668,26 +2668,18 @@
         applyVolume();
         renderTabs();
 
+        // 앱을 실행하면 항상 바로 재생 (루틴의 "앱 열기"만으로 음악이 나오도록)
+        // 마지막 채널 → 즐겨찾기 첫 채널 → 기본 첫 채널 순으로 선택
         const lastSaved = loadLastStation();
-        if (lastSaved && lastSaved.station) {
-          if (lastSaved.wasPlaying) {
-            renderPlayer();
-            renderList();
-            refreshIcons();
-            playStation(lastSaved.station, { forcePlay: true, fromAutoResume: true });
-          } else {
-            state.currentStation = lastSaved.station;
-            state.playbackState = 'paused';
-            state.userPaused = true;
-            updateMediaSession(lastSaved.station);
-            renderPlayer();
-            renderList();
-            refreshIcons();
-          }
-        } else {
-          renderPlayer();
-          renderList();
-          refreshIcons();
+        const startStation = (lastSaved && lastSaved.station) ||
+          (state.favorites.length ? state.favorites[0] : null) ||
+          KOREAN_PRESETS[0];
+        renderPlayer();
+        renderList();
+        refreshIcons();
+        if (startStation) {
+          // 브라우저가 자동재생을 막으면 handleAutoplayBlocked가 "한 번 터치하면 재생" 안내로 대체
+          playStation(startStation, { forcePlay: true, fromAutoResume: true });
         }
 
         loadKoreanDirectory(false);
