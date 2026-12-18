@@ -994,17 +994,6 @@
         renderList();
       }
 
-      function moveFav(id, delta) {
-        const idx = state.favorites.findIndex(function (f) { return f.id === id; });
-        if (idx < 0) return;
-        const nextIdx = idx + delta;
-        if (nextIdx < 0 || nextIdx >= state.favorites.length) return;
-        const moved = state.favorites.splice(idx, 1)[0];
-        state.favorites.splice(nextIdx, 0, moved);
-        saveStore(KEYS.FAVS, state.favorites);
-        renderList();
-      }
-
       function updateFavBadge() {
         const count = state.favorites.length;
         if (count > 0) {
@@ -2321,7 +2310,7 @@
           btnRefreshKr.classList.remove('hidden');
         } else if (state.activeTab === 'favorites') {
           listHeading.textContent = '내가 찜한 라디오';
-          listSubheading.textContent = '위·아래 버튼이나 손잡이를 끌어 순서를 바꿀 수 있어요';
+          listSubheading.textContent = '왼쪽 손잡이를 위아래로 끌어 순서를 바꿀 수 있어요';
           btnRefreshKr.classList.add('hidden');
         } else {
           listHeading.textContent = '내가 직접 추가한 채널';
@@ -2354,21 +2343,21 @@
         const isFavTab = state.activeTab === 'favorites';
         const canReorderFav = isFavTab && list.length > 1;
 
-        stationListEl.innerHTML = list.map(function (st, idx) {
+        stationListEl.innerHTML = list.map(function (st) {
           const isCurrent = state.currentStation && state.currentStation.id === st.id;
           const isPlaying = isCurrent && state.playbackState === 'playing';
           const isLoading = isCurrent && state.playbackState === 'loading';
           const faved = isFav(st.id);
 
           return (
-            '<div data-station-id="' + esc(st.id) + '" class="station-row toss-press flex items-center justify-between gap-2.5 px-3 py-3.5 rounded-[18px] cursor-pointer ' + (isCurrent ? 'bg-tossBlueSoft/65' : 'hover:bg-tossBg/80') + '">' +
-              '<div class="flex items-center gap-3 min-w-0 flex-1">' +
+            '<div data-station-id="' + esc(st.id) + '" class="station-row toss-press flex items-center justify-between ' + (canReorderFav ? 'gap-2 px-2.5' : 'gap-2.5 px-3') + ' py-3.5 rounded-[18px] cursor-pointer ' + (isCurrent ? 'bg-tossBlueSoft/65' : 'hover:bg-tossBg/80') + '">' +
+              '<div class="flex items-center ' + (canReorderFav ? 'gap-2' : 'gap-3') + ' min-w-0 flex-1">' +
                 (canReorderFav
-                  ? '<button type="button" data-action="drag-handle" data-station-id="' + esc(st.id) + '" class="w-6 h-10 -ml-1 rounded-lg flex items-center justify-center text-tossMuted hover:text-tossInk cursor-grab active:cursor-grabbing shrink-0" style="touch-action:none" aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">' +
-                      '<i data-lucide="grip-vertical" class="w-4 h-4"></i>' +
+                  ? '<button type="button" data-action="drag-handle" data-station-id="' + esc(st.id) + '" class="w-4 h-9 -ml-1 rounded flex items-center justify-center text-tossMuted/75 hover:text-tossInk cursor-grab active:cursor-grabbing shrink-0" style="touch-action:none" aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">' +
+                      '<i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>' +
                     '</button>'
                   : '') +
-                '<div class="relative w-12 h-12 rounded-[16px] ' + (st.badgeBg || 'bg-tossBlueSoft text-tossBlue') + ' flex items-center justify-center shrink-0 font-bold text-[13px] overflow-hidden">' +
+                '<div class="relative ' + (canReorderFav ? 'w-11 h-11 rounded-[14px]' : 'w-12 h-12 rounded-[16px]') + ' ' + (st.badgeBg || 'bg-tossBlueSoft text-tossBlue') + ' flex items-center justify-center shrink-0 font-bold text-[13px] overflow-hidden">' +
                   '<span>' + esc(st.badge || getBadgeText(st.name)) + '</span>' +
                   (isPlaying
                     ? '<div class="absolute inset-0 bg-tossBlue/90 flex items-end justify-center gap-0.5 pb-2.5 px-2.5"><span class="eq-bar w-1 bg-white rounded-full"></span><span class="eq-bar eq-bar-2 w-1 bg-white rounded-full"></span><span class="eq-bar eq-bar-3 w-1 bg-white rounded-full"></span></div>'
@@ -2383,23 +2372,13 @@
                   '<p class="text-[12px] text-tossSub truncate mt-0.5">' + esc(st.subtitle || '한국 라디오') + (st.bitrate ? ' · ' + esc(st.bitrate) + 'k' : '') + '</p>' +
                 '</div>' +
               '</div>' +
-              '<div class="flex items-center gap-1 shrink-0">' +
-                (canReorderFav
-                  ? '<div class="flex flex-col gap-0.5 mr-0.5">' +
-                      '<button type="button" data-action="move-up" data-station-id="' + esc(st.id) + '" ' + (idx === 0 ? 'disabled ' : '') + 'class="toss-press w-7 h-5 rounded-md bg-tossBg hover:bg-tossBlueSoft text-tossSub hover:text-tossBlue flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none" aria-label="위로 이동" title="위로 이동">' +
-                        '<i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>' +
-                      '</button>' +
-                      '<button type="button" data-action="move-down" data-station-id="' + esc(st.id) + '" ' + (idx === list.length - 1 ? 'disabled ' : '') + 'class="toss-press w-7 h-5 rounded-md bg-tossBg hover:bg-tossBlueSoft text-tossSub hover:text-tossBlue flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none" aria-label="아래로 이동" title="아래로 이동">' +
-                        '<i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>' +
-                      '</button>' +
-                    '</div>'
-                  : '') +
-                '<button type="button" data-action="fav" data-station-id="' + esc(st.id) + '" class="toss-press w-9 h-9 rounded-full hover:bg-tossRedSoft flex items-center justify-center text-tossMuted" aria-label="즐겨찾기">' +
+              '<div class="flex items-center ' + (canReorderFav ? 'gap-0.5' : 'gap-1') + ' shrink-0">' +
+                '<button type="button" data-action="fav" data-station-id="' + esc(st.id) + '" class="toss-press ' + (canReorderFav ? 'w-8 h-8' : 'w-9 h-9') + ' rounded-full hover:bg-tossRedSoft flex items-center justify-center text-tossMuted" aria-label="즐겨찾기">' +
                   '<i data-lucide="heart" class="w-4 h-4 ' + (faved ? 'fill-tossRed text-tossRed' : '') + '"></i>' +
                 '</button>' +
                 (isMoreTab
                   ? '<button type="button" data-action="delete" data-station-id="' + esc(st.id) + '" class="toss-press w-9 h-9 rounded-full hover:bg-tossRedSoft text-tossMuted hover:text-tossRed flex items-center justify-center" aria-label="삭제"><i data-lucide="trash-2" class="w-4 h-4"></i></button>'
-                  : '<button type="button" data-action="play" data-station-id="' + esc(st.id) + '" class="toss-press w-9 h-9 rounded-full ' + (isPlaying ? 'bg-tossBlue text-white' : 'bg-tossBg text-tossInk hover:bg-tossBlueSoft hover:text-tossBlue') + ' flex items-center justify-center" aria-label="재생">' +
+                  : '<button type="button" data-action="play" data-station-id="' + esc(st.id) + '" class="toss-press ' + (canReorderFav ? 'w-8 h-8' : 'w-9 h-9') + ' rounded-full ' + (isPlaying ? 'bg-tossBlue text-white' : 'bg-tossBg text-tossInk hover:bg-tossBlueSoft hover:text-tossBlue') + ' flex items-center justify-center" aria-label="재생">' +
                       '<i data-lucide="' + (isPlaying ? 'pause' : 'play') + '" class="w-4 h-4 fill-current ' + (isPlaying ? '' : 'ml-0.5') + '"></i>' +
                     '</button>') +
               '</div>' +
@@ -2467,14 +2446,6 @@
           const act = actionBtn.getAttribute('data-action');
           const id = actionBtn.getAttribute('data-station-id');
           if (act === 'drag-handle') return;
-          if (act === 'move-up') {
-            moveFav(id, -1);
-            return;
-          }
-          if (act === 'move-down') {
-            moveFav(id, 1);
-            return;
-          }
           const st = findStationById(id);
           if (act === 'fav' && st) {
             toggleFav(st);
