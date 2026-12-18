@@ -10,21 +10,7 @@
 - `icons/` — 안드로이드·iOS용 PWA 앱 아이콘 (192px, 512px, Maskable)
 - `vercel.json` — Vercel 배포용 Service Worker / Manifest 헤더 설정
 
-## GitHub 업로드 & Vercel 배포 방법
 
-1. **GitHub 저장소 생성 및 푸시**
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: WaveFree Korea Radio PWA"
-   git branch -M main
-   git remote add origin https://github.com/<내-아이디>/<저장소-이름>.git
-   git push -u origin main
-   ```
-2. **Vercel 연결**
-   - [Vercel](https://vercel.com) 로그인 → **Add New… → Project**
-   - 방금 올린 GitHub 저장소를 **Import**
-   - 별도 빌드 설정 없이(**Framework Preset: Other**) **Deploy** 클릭
-3. **모바일 PWA 앱으로 설치**
+## 모바일 PWA 앱으로 설치
    - **안드로이드 (Chrome)**: 배포된 주소 접속 → 상단 **앱 설치** 버튼 또는 브라우저 메뉴 → **홈 화면에 추가**
    - **아이폰 (Safari)**: 배포된 주소 접속 → 하단 **공유(□↑)** → **홈 화면에 추가**
