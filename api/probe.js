@@ -17,7 +17,13 @@ const TARGETS = {
   sbs_onair_channels: { url: 'https://static.apis.sbs.co.kr/play-api/1.0/onair/channels?v_type=2&platform=pcweb&protocol=hls&ssl=Y&jwt-token=&rnd=1', ref: 'https://www.sbs.co.kr/' },
   sbs_radio_html: { url: 'https://radio.sbs.co.kr/', ref: '', scan: true },
   cbs_html: { url: 'https://www.cbs.co.kr/', ref: '', scan: true },
-  cbs_radio_html: { url: 'https://www.cbs.co.kr/radio', ref: '', scan: true }
+  cbs_radio_html: { url: 'https://www.cbs.co.kr/radio', ref: '', scan: true },
+  mbc_stfm: { url: 'https://control.imbc.com/Schedule/Radio?sType=STFM', ref: 'https://mini.imbc.com/' },
+  mbc_chm: { url: 'https://control.imbc.com/Schedule/Radio?sType=CHM', ref: 'https://mini.imbc.com/' },
+  mbc_champ: { url: 'https://control.imbc.com/Schedule/Radio?sType=CHAMP', ref: 'https://mini.imbc.com/' },
+  cbs_sched_radio: { url: 'https://www.cbs.co.kr/schedule/radio/ajax', ref: 'https://www.cbs.co.kr/radio' },
+  cbs_sched_all: { url: 'https://www.cbs.co.kr/schedule/all/ajax', ref: 'https://www.cbs.co.kr/' },
+  cbs_onair_musicfm: { url: 'https://www.cbs.co.kr/onair/musicfm', ref: '', scan: true }
 };
 
 function get(urlStr, ref, depth) {
