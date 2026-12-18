@@ -106,6 +106,13 @@
     .safe-bottom {
       padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
     }
+    .fav-dragging {
+      background-color: #E8F3FF !important;
+      box-shadow: 0 8px 24px rgba(49, 130, 246, 0.22);
+      outline: 2px solid #3182F6;
+      position: relative;
+      z-index: 10;
+    }
   </style>
 </head>
 <body class="min-h-screen bg-tossBg text-tossInk font-sans">
@@ -470,7 +477,7 @@
           id: 'kr-sbs-gorillam',
           name: 'SBS 고릴라M',
           subtitle: '24시간 논스톱 K-POP · 최신가요 스트리밍',
-          url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/dmbpc/gorillam?protocol=hls&ssl=Y',
+          url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/sbsdmbpc/sbsdmb?protocol=hls&ssl=Y',
           streamKey: 'sbs-gorillam',
           category: 'kpop',
           badge: '고릴라',
@@ -547,11 +554,23 @@
           id: 'kr-cbs-music',
           name: 'CBS 음악FM 93.9',
           subtitle: '가요 · 올드팝 · 감성 음악 전문 FM',
-          url: 'https://aac.cbs.co.kr/cbs939/_definst_/cbs939.stream/playlist.m3u8',
+          url: 'https://m-aac.cbs.co.kr/mweb_cbs939/_definst_/cbs939.stream/playlist.m3u8',
           category: 'fm',
           badge: '93.9',
           badgeBg: 'bg-indigo-50 text-indigo-600',
           tags: ['지상파·FM', '음악FM'],
+          bitrate: 128,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-cbs-sfm',
+          name: 'CBS 표준FM 98.1',
+          subtitle: '김현정의 뉴스쇼 · 시사 · 교양 전문 FM',
+          url: 'https://m-aac.cbs.co.kr/mweb_cbs981/_definst_/cbs981.stream/playlist.m3u8',
+          category: 'news',
+          badge: '98.1',
+          badgeBg: 'bg-amber-50 text-amber-600',
+          tags: ['뉴스·시사', 'CBS'],
           bitrate: 128,
           codec: 'HLS'
         },
@@ -583,7 +602,7 @@
           id: 'kr-cbs-joy4u',
           name: 'CBS JOY4U',
           subtitle: '24시간 차분한 힐링 음악 · CCM',
-          url: 'https://aac.cbs.co.kr/cbscmc/cbscmc_96k.stream/playlist.m3u8',
+          url: 'https://m-aac.cbs.co.kr/mweb_cbscmc/_definst_/cbscmc.stream/playlist.m3u8',
           category: 'ballad',
           badge: 'JOY',
           badgeBg: 'bg-violet-50 text-violet-600',
@@ -692,7 +711,7 @@
         if (url.includes('sbs.co.kr')) {
           if (url.includes('lovefm') || url.includes('lovepc')) return 'sbs-lovefm';
           if (url.includes('powerfm') || url.includes('powerpc')) return 'sbs-powerfm';
-          if (url.includes('gorillam') || url.includes('dmbpc')) return 'sbs-gorillam';
+          if (url.includes('gorillam') || url.includes('dmbpc') || url.includes('sbsdmb')) return 'sbs-gorillam';
         }
         if (name.includes('sbs') && !/popasia/.test(name)) {
           if (/러브|love|103\.5/.test(name)) return 'sbs-lovefm';
@@ -884,10 +903,25 @@
         const u = String(url || '').toLowerCase();
         if (u.includes('listen.moe/kpop')) return true;
         if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
+        if (/cbs\s*표준\s*fm/.test(n) || u.includes('cbs981')) return true;
         if (/cbs\s*joy4u/.test(n) || u.includes('cbscmc')) return true;
         if (/tbs\s*fm\s*95\.1|^tbs\s*fm$/.test(n) || u.includes('tbs_fm')) return true;
         if (/국악방송|gugak\s*fm/.test(n) || u.includes('gugakradio')) return true;
         return false;
+      }
+
+      function normalizeLegacyStreamUrl(url) {
+        const u = String(url || '').trim();
+        if (/^https?:\/\/aac\.cbs\.co\.kr\/cbs939\b/i.test(u)) {
+          return 'https://m-aac.cbs.co.kr/mweb_cbs939/_definst_/cbs939.stream/playlist.m3u8';
+        }
+        if (/^https?:\/\/aac\.cbs\.co\.kr\/cbs981\b/i.test(u)) {
+          return 'https://m-aac.cbs.co.kr/mweb_cbs981/_definst_/cbs981.stream/playlist.m3u8';
+        }
+        if (/^https?:\/\/aac\.cbs\.co\.kr\/cbscmc\b/i.test(u)) {
+          return 'https://m-aac.cbs.co.kr/mweb_cbscmc/_definst_/cbscmc.stream/playlist.m3u8';
+        }
+        return u;
       }
 
       function classifyKoreanStation(name, tagsStr) {
@@ -957,6 +991,17 @@
         saveStore(KEYS.FAVS, state.favorites);
         updateFavBadge();
         renderPlayer();
+        renderList();
+      }
+
+      function moveFav(id, delta) {
+        const idx = state.favorites.findIndex(function (f) { return f.id === id; });
+        if (idx < 0) return;
+        const nextIdx = idx + delta;
+        if (nextIdx < 0 || nextIdx >= state.favorites.length) return;
+        const moved = state.favorites.splice(idx, 1)[0];
+        state.favorites.splice(nextIdx, 0, moved);
+        saveStore(KEYS.FAVS, state.favorites);
         renderList();
       }
 
@@ -1575,7 +1620,7 @@
         const directMap = {
           'sbs-lovefm': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/lovepc/lovefm?protocol=hls&ssl=Y' },
           'sbs-powerfm': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/powerpc/powerfm?protocol=hls&ssl=Y' },
-          'sbs-gorillam': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/dmbpc/gorillam?protocol=hls&ssl=Y' },
+          'sbs-gorillam': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/sbsdmbpc/sbsdmb?protocol=hls&ssl=Y' },
           'kbs-1radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/21' },
           'kbs-2radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/22' },
           'kbs-3radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/23' },
@@ -1686,6 +1731,7 @@
 
       function startResolvedStream(station, url, seq, fromAutoResume) {
         if (seq !== playSessionSeq || state.userPaused) return;
+        url = normalizeLegacyStreamUrl(url);
         activeResolvedUrl = url;
         const isHls = url.toLowerCase().includes('.m3u8');
 
@@ -2275,7 +2321,7 @@
           btnRefreshKr.classList.remove('hidden');
         } else if (state.activeTab === 'favorites') {
           listHeading.textContent = '내가 찜한 라디오';
-          listSubheading.textContent = '하트를 눌러둔 자주 듣는 채널이에요';
+          listSubheading.textContent = '위·아래 버튼이나 손잡이를 끌어 순서를 바꿀 수 있어요';
           btnRefreshKr.classList.add('hidden');
         } else {
           listHeading.textContent = '내가 직접 추가한 채널';
@@ -2305,16 +2351,23 @@
 
         emptyState.classList.add('hidden');
         const isMoreTab = state.activeTab === 'more';
+        const isFavTab = state.activeTab === 'favorites';
+        const canReorderFav = isFavTab && list.length > 1;
 
-        stationListEl.innerHTML = list.map(function (st) {
+        stationListEl.innerHTML = list.map(function (st, idx) {
           const isCurrent = state.currentStation && state.currentStation.id === st.id;
           const isPlaying = isCurrent && state.playbackState === 'playing';
           const isLoading = isCurrent && state.playbackState === 'loading';
           const faved = isFav(st.id);
 
           return (
-            '<div data-station-id="' + esc(st.id) + '" class="station-row toss-press flex items-center justify-between gap-3 px-3 py-3.5 rounded-[18px] cursor-pointer ' + (isCurrent ? 'bg-tossBlueSoft/65' : 'hover:bg-tossBg/80') + '">' +
-              '<div class="flex items-center gap-3.5 min-w-0 flex-1">' +
+            '<div data-station-id="' + esc(st.id) + '" class="station-row toss-press flex items-center justify-between gap-2.5 px-3 py-3.5 rounded-[18px] cursor-pointer ' + (isCurrent ? 'bg-tossBlueSoft/65' : 'hover:bg-tossBg/80') + '">' +
+              '<div class="flex items-center gap-3 min-w-0 flex-1">' +
+                (canReorderFav
+                  ? '<button type="button" data-action="drag-handle" data-station-id="' + esc(st.id) + '" class="w-6 h-10 -ml-1 rounded-lg flex items-center justify-center text-tossMuted hover:text-tossInk cursor-grab active:cursor-grabbing shrink-0" style="touch-action:none" aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">' +
+                      '<i data-lucide="grip-vertical" class="w-4 h-4"></i>' +
+                    '</button>'
+                  : '') +
                 '<div class="relative w-12 h-12 rounded-[16px] ' + (st.badgeBg || 'bg-tossBlueSoft text-tossBlue') + ' flex items-center justify-center shrink-0 font-bold text-[13px] overflow-hidden">' +
                   '<span>' + esc(st.badge || getBadgeText(st.name)) + '</span>' +
                   (isPlaying
@@ -2331,6 +2384,16 @@
                 '</div>' +
               '</div>' +
               '<div class="flex items-center gap-1 shrink-0">' +
+                (canReorderFav
+                  ? '<div class="flex flex-col gap-0.5 mr-0.5">' +
+                      '<button type="button" data-action="move-up" data-station-id="' + esc(st.id) + '" ' + (idx === 0 ? 'disabled ' : '') + 'class="toss-press w-7 h-5 rounded-md bg-tossBg hover:bg-tossBlueSoft text-tossSub hover:text-tossBlue flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none" aria-label="위로 이동" title="위로 이동">' +
+                        '<i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>' +
+                      '</button>' +
+                      '<button type="button" data-action="move-down" data-station-id="' + esc(st.id) + '" ' + (idx === list.length - 1 ? 'disabled ' : '') + 'class="toss-press w-7 h-5 rounded-md bg-tossBg hover:bg-tossBlueSoft text-tossSub hover:text-tossBlue flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none" aria-label="아래로 이동" title="아래로 이동">' +
+                        '<i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>' +
+                      '</button>' +
+                    '</div>'
+                  : '') +
                 '<button type="button" data-action="fav" data-station-id="' + esc(st.id) + '" class="toss-press w-9 h-9 rounded-full hover:bg-tossRedSoft flex items-center justify-center text-tossMuted" aria-label="즐겨찾기">' +
                   '<i data-lucide="heart" class="w-4 h-4 ' + (faved ? 'fill-tossRed text-tossRed' : '') + '"></i>' +
                 '</button>' +
@@ -2403,6 +2466,15 @@
           e.stopPropagation();
           const act = actionBtn.getAttribute('data-action');
           const id = actionBtn.getAttribute('data-station-id');
+          if (act === 'drag-handle') return;
+          if (act === 'move-up') {
+            moveFav(id, -1);
+            return;
+          }
+          if (act === 'move-down') {
+            moveFav(id, 1);
+            return;
+          }
           const st = findStationById(id);
           if (act === 'fav' && st) {
             toggleFav(st);
@@ -2421,6 +2493,66 @@
           const st = findStationById(row.getAttribute('data-station-id'));
           if (st) playStation(st);
         }
+      });
+
+      // Favorites Drag-to-Reorder (Pointer Events: Mobile Touch + Desktop Mouse)
+      stationListEl.addEventListener('pointerdown', function (e) {
+        if (state.activeTab !== 'favorites' || state.favorites.length < 2) return;
+        const handle = e.target.closest('[data-action="drag-handle"]');
+        if (!handle) return;
+        const dragRow = handle.closest('.station-row');
+        if (!dragRow) return;
+
+        e.preventDefault();
+        const pointerId = e.pointerId;
+        try { handle.setPointerCapture(pointerId); } catch (err) {}
+        dragRow.classList.add('fav-dragging');
+
+        const onMove = function (ev) {
+          if (ev.pointerId !== pointerId) return;
+          const rows = Array.prototype.slice.call(stationListEl.querySelectorAll('.station-row'));
+          const y = ev.clientY;
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (r === dragRow) continue;
+            const rect = r.getBoundingClientRect();
+            const mid = rect.top + rect.height / 2;
+            if (y < mid) {
+              if (dragRow.nextElementSibling !== r) {
+                stationListEl.insertBefore(dragRow, r);
+              }
+              return;
+            }
+          }
+          if (stationListEl.lastElementChild !== dragRow) {
+            stationListEl.appendChild(dragRow);
+          }
+        };
+
+        const onEnd = function (ev) {
+          if (ev.pointerId !== pointerId) return;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onEnd);
+          document.removeEventListener('pointercancel', onEnd);
+          try { handle.releasePointerCapture(pointerId); } catch (err) {}
+          dragRow.classList.remove('fav-dragging');
+
+          const orderedIds = Array.prototype.slice
+            .call(stationListEl.querySelectorAll('.station-row'))
+            .map(function (r) { return r.getAttribute('data-station-id'); });
+          const favMap = {};
+          state.favorites.forEach(function (f) { favMap[f.id] = f; });
+          const nextFavs = orderedIds.map(function (id) { return favMap[id]; }).filter(Boolean);
+          if (nextFavs.length === state.favorites.length) {
+            state.favorites = nextFavs;
+            saveStore(KEYS.FAVS, state.favorites);
+          }
+          renderList();
+        };
+
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onEnd);
+        document.addEventListener('pointercancel', onEnd);
       });
 
       // Player Controls
@@ -2550,10 +2682,12 @@
       // 11. Init
       // =========================================================================
       
-      // Register Service Worker for PWA (Vercel HTTPS)
+      // Register Service Worker for PWA (Vercel HTTPS) + auto-check updates
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function () {});
+          navigator.serviceWorker.register('/sw.js').then(function (reg) {
+            try { reg.update(); } catch (e) {}
+          }).catch(function () {});
         });
       }
 

@@ -33,7 +33,7 @@ const CHANNELS = {
   },
   'sbs-gorillam': {
     type: 'text',
-    url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/dmbpc/gorillam?protocol=hls&ssl=Y',
+    url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/sbsdmbpc/sbsdmb?protocol=hls&ssl=Y',
     headers: { Referer: 'https://www.sbs.co.kr/' }
   },
   'kbs-1radio': {

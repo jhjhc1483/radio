@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wavefree-kr-pwa-v4';
+const CACHE_NAME = 'wavefree-kr-pwa-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -44,10 +44,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigation, cache-first for static assets
+  // Network-first (no HTTP cache) for HTML navigation, cache-first for static assets
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
