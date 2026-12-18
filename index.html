@@ -179,6 +179,17 @@
           </div>
         </div>
 
+        <!-- Live Now-Playing Track Metadata Row -->
+        <div id="now-track-box" class="hidden mb-4 px-3.5 py-2.5 rounded-[16px] bg-tossBlueSoft/75 border border-tossBlue/10 flex items-center gap-2.5 min-w-0">
+          <span class="w-6 h-6 rounded-full bg-tossBlue text-white flex items-center justify-center shrink-0">
+            <i data-lucide="music" class="w-3.5 h-3.5"></i>
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-[10px] font-bold text-tossBlue leading-none mb-0.5">지금 나오는 노래</p>
+            <p id="now-track-text" class="text-[13px] font-bold text-tossInk truncate"></p>
+          </div>
+        </div>
+
         <!-- Playback & Volume Controls -->
         <div class="flex items-center justify-between gap-3 pt-3.5 border-t border-tossLine/80">
           <div class="flex items-center gap-2">
@@ -224,7 +235,7 @@
         </div>
       </section>
 
-      <!-- Tab: MORE (Custom Stream + Backup + Vercel/PWA Guide) -->
+      <!-- Tab: MORE (Custom Stream + Vercel/PWA Guide) -->
       <section id="section-more" class="hidden space-y-4">
         <!-- Add Custom Korean Stream Card -->
         <div class="toss-card p-5">
@@ -244,33 +255,6 @@
               <button type="submit" class="toss-press px-5 py-3 rounded-[14px] bg-tossBlue hover:bg-tossBlueDark text-white text-[14px] font-bold shrink-0">등록하기</button>
             </div>
           </form>
-        </div>
-
-        <!-- Backup / Restore Card -->
-        <div class="toss-card p-5">
-          <h3 class="text-[16px] font-bold text-tossInk mb-1">즐겨찾기 백업 · 복원</h3>
-          <p class="text-[13px] text-tossSub mb-3.5">기기를 바꾸거나 브라우저를 초기화해도 내 채널 목록을 그대로 옮길 수 있어요.</p>
-          <div class="grid grid-cols-2 gap-2.5">
-            <button id="btn-export-json" type="button" class="toss-press flex items-center justify-center gap-1.5 py-3 rounded-[14px] bg-tossBg hover:bg-gray-200 text-[13px] font-bold text-tossInk">
-              <i data-lucide="download" class="w-4 h-4 text-tossBlue"></i>
-              <span>백업 파일 저장</span>
-            </button>
-            <label for="import-json-input" class="toss-press flex items-center justify-center gap-1.5 py-3 rounded-[14px] bg-tossBlueSoft hover:bg-blue-100 text-[13px] font-bold text-tossBlue cursor-pointer">
-              <i data-lucide="upload" class="w-4 h-4"></i>
-              <span>백업 불러오기</span>
-            </label>
-            <input id="import-json-input" type="file" accept="application/json" class="hidden" />
-          </div>
-        </div>
-
-        <!-- PWA & Vercel Quick Info Card -->
-        <div class="toss-card p-5">
-          <div class="flex items-center justify-between mb-1">
-            <h3 class="text-[16px] font-bold text-tossInk">PWA 앱 설치 안내</h3>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-tossBlueSoft text-tossBlue">Vercel 배포 지원</span>
-          </div>
-          <p class="text-[13px] text-tossSub leading-relaxed mb-3.5">GitHub에 올려 Vercel로 배포하면 스마트폰 홈 화면에 앱처럼 설치해 전체 화면으로 들을 수 있어요.</p>
-          <button id="btn-open-pwa-guide" type="button" class="toss-press w-full py-3 rounded-[14px] bg-tossBg hover:bg-gray-200 text-[13px] font-bold text-tossInk">아이폰 · 안드로이드 설치 방법 보기</button>
         </div>
       </section>
 
@@ -418,6 +402,136 @@
       // =========================================================================
       const KOREAN_PRESETS = [
         {
+          id: 'kr-mbc-sfm',
+          name: 'MBC 표준FM 95.9',
+          subtitle: '뉴스 · 시사 · 라디오 드라마 · 대중가요',
+          url: 'https://sminiplay.imbc.com/aacplay.ashx?agent=webapp&channel=sfm',
+          streamKey: 'mbc-sfm',
+          category: 'fm',
+          badge: '95.9',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['지상파·FM', 'MBC'],
+          bitrate: 64,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-mbc-mfm',
+          name: 'MBC FM4U 91.9',
+          subtitle: '정오의 희망곡 · 배철수의 음악캠프 · 대중음악',
+          url: 'https://sminiplay.imbc.com/aacplay.ashx?agent=webapp&channel=mfm',
+          streamKey: 'mbc-mfm',
+          category: 'fm',
+          badge: '91.9',
+          badgeBg: 'bg-indigo-50 text-indigo-600',
+          tags: ['지상파·FM', 'MBC'],
+          bitrate: 64,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-mbc-chm',
+          name: 'MBC 올댓뮤직',
+          subtitle: '24시간 논스톱 가요 · 팝 · 감성 음악',
+          url: 'https://sminiplay.imbc.com/aacplay.ashx?agent=webapp&channel=chm',
+          streamKey: 'mbc-chm',
+          category: 'kpop',
+          badge: '올댓',
+          badgeBg: 'bg-violet-50 text-violet-600',
+          tags: ['최신가요', 'MBC'],
+          bitrate: 64,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-sbs-lovefm',
+          name: 'SBS 러브FM 103.5',
+          subtitle: '시사 · 토크 · 가요 · 생활정보 FM',
+          url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/lovepc/lovefm?protocol=hls&ssl=Y',
+          streamKey: 'sbs-lovefm',
+          category: 'fm',
+          badge: '103.5',
+          badgeBg: 'bg-sky-50 text-sky-600',
+          tags: ['지상파·FM', 'SBS'],
+          bitrate: 128,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-sbs-powerfm',
+          name: 'SBS 파워FM 107.7',
+          subtitle: '컬투쇼 · 김영철의 파워FM · 최신 대중음악',
+          url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/powerpc/powerfm?protocol=hls&ssl=Y',
+          streamKey: 'sbs-powerfm',
+          category: 'fm',
+          badge: '107.7',
+          badgeBg: 'bg-cyan-50 text-cyan-600',
+          tags: ['지상파·FM', 'SBS'],
+          bitrate: 128,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-sbs-gorillam',
+          name: 'SBS 고릴라M',
+          subtitle: '24시간 논스톱 K-POP · 최신가요 스트리밍',
+          url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/dmbpc/gorillam?protocol=hls&ssl=Y',
+          streamKey: 'sbs-gorillam',
+          category: 'kpop',
+          badge: '고릴라',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['최신가요', 'SBS'],
+          bitrate: 128,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-kbs-2fm',
+          name: 'KBS 쿨FM 89.1',
+          subtitle: '가요광장 · 볼륨을 높여요 · K-POP 전문 FM',
+          url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/25',
+          streamKey: 'kbs-2fm',
+          category: 'fm',
+          badge: '89.1',
+          badgeBg: 'bg-rose-50 text-rose-500',
+          tags: ['지상파·FM', 'KBS'],
+          bitrate: 192,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-kbs-2radio',
+          name: 'KBS 해피FM 106.1',
+          subtitle: '가요 · 트로트 · 즐거운 생활 라디오',
+          url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/22',
+          streamKey: 'kbs-2radio',
+          category: 'fm',
+          badge: '106.1',
+          badgeBg: 'bg-amber-50 text-amber-600',
+          tags: ['지상파·FM', 'KBS'],
+          bitrate: 192,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-kbs-1fm',
+          name: 'KBS 클래식FM 93.1',
+          subtitle: '24시간 정통 클래식 · 국악 · 영화음악',
+          url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/24',
+          streamKey: 'kbs-1fm',
+          category: 'classic',
+          badge: '93.1',
+          badgeBg: 'bg-emerald-50 text-emerald-600',
+          tags: ['클래식', 'KBS'],
+          bitrate: 192,
+          codec: 'HLS'
+        },
+        {
+          id: 'kr-kbs-1radio',
+          name: 'KBS 1라디오 97.3',
+          subtitle: '대한민국 대표 뉴스 · 시사 · 교양',
+          url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/21',
+          streamKey: 'kbs-1radio',
+          category: 'news',
+          badge: '97.3',
+          badgeBg: 'bg-slate-100 text-slate-700',
+          tags: ['뉴스·시사', 'KBS'],
+          bitrate: 192,
+          codec: 'HLS'
+        },
+        {
           id: 'kr-listen-kpop',
           name: 'LISTEN.moe K-POP',
           subtitle: '24시간 최신가요 · K-POP 스트리밍',
@@ -492,10 +606,14 @@
         FAVS: 'wavefree_kr_favs_v2',
         CUSTOM: 'wavefree_kr_custom_v2',
         VOL: 'wavefree_kr_vol_v2',
-        LAST_TAB: 'wavefree_kr_last_tab_v2'
+        LAST_TAB: 'wavefree_kr_last_tab_v2',
+        LAST_STATION: 'wavefree_kr_last_station_v2'
       };
 
       const PERSISTED_TABS = ['home', 'kpop', 'favorites'];
+      const PRESET_STREAM_KEYS = new Set(
+        KOREAN_PRESETS.map(function (p) { return p.streamKey; }).filter(Boolean)
+      );
 
       function loadStore(key, fallback) {
         try {
@@ -525,6 +643,82 @@
         }
       }
 
+      function saveLastStation(station, wasPlaying) {
+        if (!station || !station.id || !station.url) return;
+        saveStore(KEYS.LAST_STATION, {
+          station: {
+            id: station.id,
+            name: station.name,
+            subtitle: station.subtitle || '',
+            url: station.url,
+            streamKey: station.streamKey || detectDynamicStreamKey(station) || '',
+            category: station.category || 'fm',
+            badge: station.badge || '',
+            badgeBg: station.badgeBg || '',
+            tags: Array.isArray(station.tags) ? station.tags : [],
+            bitrate: Number(station.bitrate) || 0,
+            codec: station.codec || ''
+          },
+          wasPlaying: Boolean(wasPlaying),
+          savedAt: Date.now()
+        });
+      }
+
+      function loadLastStation() {
+        const saved = loadStore(KEYS.LAST_STATION, null);
+        if (!saved || !saved.station || !saved.station.id || !saved.station.url) return null;
+        return saved;
+      }
+
+      function detectDynamicStreamKey(station) {
+        if (!station) return '';
+        if (station.streamKey) return station.streamKey;
+        const url = String(station.url || '').toLowerCase();
+        const name = String(station.name || '').toLowerCase();
+
+        // MBC (표준FM / FM4U / 올댓뮤직)
+        if (url.includes('imbc.com')) {
+          if (url.includes('channel=sfm') || url.includes('/dsfm/') || url.includes('sfm.stream')) return 'mbc-sfm';
+          if (url.includes('channel=mfm') || url.includes('/dmfm/') || url.includes('mfm.stream')) return 'mbc-mfm';
+          if (url.includes('channel=chm') || url.includes('/dchm/') || url.includes('chm.stream')) return 'mbc-chm';
+        }
+        if (name.includes('mbc') && !/안동|부산|대구|대전|광주|전주|춘천|원주|강릉|청주|충주|울산|경남|창원|진주|포항|목포|여수|제주/.test(name)) {
+          if (/표준|standard|sfm|95\.9/.test(name)) return 'mbc-sfm';
+          if (/fm4u|mfm|91\.9/.test(name)) return 'mbc-mfm';
+          if (/올댓|all\s*that|chm|채널m/.test(name)) return 'mbc-chm';
+        }
+
+        // SBS (러브FM / 파워FM / 고릴라M)
+        if (url.includes('sbs.co.kr')) {
+          if (url.includes('lovefm') || url.includes('lovepc')) return 'sbs-lovefm';
+          if (url.includes('powerfm') || url.includes('powerpc')) return 'sbs-powerfm';
+          if (url.includes('gorillam') || url.includes('dmbpc')) return 'sbs-gorillam';
+        }
+        if (name.includes('sbs') && !/popasia/.test(name)) {
+          if (/러브|love|103\.5/.test(name)) return 'sbs-lovefm';
+          if (/파워|power|107\.7/.test(name)) return 'sbs-powerfm';
+          if (/고릴라|gorilla/.test(name)) return 'sbs-gorillam';
+        }
+
+        // KBS (1라디오 / 해피FM / 3라디오 / 클래식FM / 쿨FM)
+        if (url.includes('kbs.co.kr')) {
+          if (url.includes('1radio') || url.endsWith('/21')) return 'kbs-1radio';
+          if (url.includes('2radio') || url.endsWith('/22')) return 'kbs-2radio';
+          if (url.includes('3radio') || url.endsWith('/23')) return 'kbs-3radio';
+          if (url.includes('1fm') || url.endsWith('/24')) return 'kbs-1fm';
+          if (url.includes('2fm') || url.endsWith('/25')) return 'kbs-2fm';
+        }
+        if (name.includes('kbs')) {
+          if (/1\s*라디오|1radio|97\.3/.test(name)) return 'kbs-1radio';
+          if (/2\s*라디오|2radio|해피|happy|106\.1/.test(name)) return 'kbs-2radio';
+          if (/3\s*라디오|3radio/.test(name)) return 'kbs-3radio';
+          if (/1\s*fm|클래식|classic|93\.1/.test(name)) return 'kbs-1fm';
+          if (/2\s*fm|쿨|cool|89\.1/.test(name)) return 'kbs-2fm';
+        }
+
+        return '';
+      }
+
       // =========================================================================
       // 3. State
       // =========================================================================
@@ -538,6 +732,7 @@
         favorites: loadStore(KEYS.FAVS, []),
         customStations: loadStore(KEYS.CUSTOM, []),
         currentStation: null,
+        nowPlaying: null, // { raw, artist, title, display, artwork, source }
         playbackState: 'idle', // 'idle' | 'loading' | 'playing' | 'paused' | 'error'
         userPaused: true,
         volume: typeof loadStore(KEYS.VOL, 0.85) === 'number' ? loadStore(KEYS.VOL, 0.85) : 0.85,
@@ -559,6 +754,15 @@
       let reconnectTimerId = null;
       let streamReconnectAttempts = 0;
       let playSessionSeq = 0;
+      let nowPlayingTimerId = null;
+      let nowPlayingAbort = null;
+      let listenMoeWs = null;
+      let listenMoeHeartbeatId = null;
+      let nowPlayingSeq = 0;
+      const streamUrlCache = {};
+      let activeResolvedUrl = '';
+      let pendingAutoResumeStation = null;
+      let pendingAutoResumeHandler = null;
 
       // =========================================================================
       // 4. DOM Elements
@@ -575,6 +779,8 @@
       const nowTitle = document.getElementById('now-title');
       const nowSubtitle = document.getElementById('now-subtitle');
       const nowTags = document.getElementById('now-tags');
+      const nowTrackBox = document.getElementById('now-track-box');
+      const nowTrackText = document.getElementById('now-track-text');
       const btnPrev = document.getElementById('btn-prev');
       const btnPlayPause = document.getElementById('btn-play-pause');
       const btnNext = document.getElementById('btn-next');
@@ -612,7 +818,6 @@
       const btnCancelSleep = document.getElementById('btn-cancel-sleep');
 
       const btnPwaInstall = document.getElementById('btn-pwa-install');
-      const btnOpenPwaGuide = document.getElementById('btn-open-pwa-guide');
       const modalPwa = document.getElementById('modal-pwa');
       const btnClosePwa = document.getElementById('btn-close-pwa');
       const btnConfirmPwa = document.getElementById('btn-confirm-pwa');
@@ -623,8 +828,6 @@
       const customName = document.getElementById('custom-name');
       const customUrl = document.getElementById('custom-url');
       const customCat = document.getElementById('custom-cat');
-      const btnExportJson = document.getElementById('btn-export-json');
-      const importJsonInput = document.getElementById('import-json-input');
       const toastContainer = document.getElementById('toast-container');
 
       // =========================================================================
@@ -676,14 +879,54 @@
         return clean.slice(0, 2).toUpperCase();
       }
 
+      function isDuplicatePresetStation(name, url) {
+        const n = String(name || '').toLowerCase();
+        const u = String(url || '').toLowerCase();
+        if (u.includes('listen.moe/kpop')) return true;
+        if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
+        if (/cbs\s*joy4u/.test(n) || u.includes('cbscmc')) return true;
+        if (/tbs\s*fm\s*95\.1|^tbs\s*fm$/.test(n) || u.includes('tbs_fm')) return true;
+        if (/국악방송|gugak\s*fm/.test(n) || u.includes('gugakradio')) return true;
+        return false;
+      }
+
       function classifyKoreanStation(name, tagsStr) {
-        const text = (name + ' ' + tagsStr).toLowerCase();
-        if (/kpop|k-pop|가요|아이돌|최신|인기가요|멜론|차트|댄스|hiphop|힙합/.test(text)) return 'kpop';
-        if (/kbs|mbc|sbs|cbs|ebs|tbs|ytn|fe?bc|bbs|wbs|cpbc|국방|교통|tbn|fm|표준/.test(text)) return 'fm';
-        if (/발라드|ballad|인디|indie|카페|cafe|감성|올드팝|7080|트로트|trot|어쿠스틱|pop/.test(text)) return 'ballad';
-        if (/클래식|classic|재즈|jazz|국악|gugak|피아노|piano|연주|뉴에이지/.test(text)) return 'classic';
-        if (/뉴스|news|시사|talk|경제|방송|종교|극동|불교|기독/.test(text)) return 'news';
-        return 'kpop';
+        const n = String(name || '').toLowerCase();
+        const t = String(tagsStr || '').toLowerCase();
+        const text = n + ' ' + t;
+
+        // 1. 클래식 · 재즈 · 국악 (이름 기준 최우선: KBS 클래식FM, 국악방송 등)
+        if (/클래식|classic|국악|gugak|재즈|jazz|피아노|piano|뉴에이지/.test(n)) return 'classic';
+
+        // 2. 뉴스 · 시사 (YTN, 뉴스 전문, KBS 1라디오 등)
+        if (/ytn|뉴스|news|1\s*라디오|1radio|시사|경제/.test(n)) return 'news';
+
+        // 3. 지상파 · 공중파 · 지역 FM (태그에 kpop이 붙어 있어도 반드시 fm으로 분류)
+        //    단, 24시간 논스톱 가요 디지털 채널(올댓뮤직, 고릴라M)은 kpop으로 분리
+        const isDigitalMusicOnly = /올댓|all\s*that|고릴라|gorilla/.test(n);
+        if (!isDigitalMusicOnly && /\b(kbs|mbc|sbs|cbs|ebs|tbs|obs|cpbc|febc|bbs|wbs|tbn|jtv|knn|tbc|kbc|ubc|cjb|jibs)\b|경인방송|국방fm|표준fm|러브fm|파워fm|쿨fm|해피fm|매직fm|한민족|극동방송|불교방송|평화방송|원음방송|교통방송/.test(n)) {
+          if (/joy4u|ccm|힐링/.test(n)) return 'ballad';
+          return 'fm';
+        }
+
+        // 4. 발라드 · 인디 · 시티팝 · 감성 · 힐링
+        if (/발라드|ballad|인디|indie|시티팝|city-?pop|카페|cafe|감성|힐링|올드팝|7080|트로트|trot|어쿠스틱|acoustic|ccm|lofi|lo-fi|chill/.test(text)) {
+          return 'ballad';
+        }
+
+        // 5. 클래식 · 재즈 · 국악 (태그 기반)
+        if (/클래식|classic|국악|gugak|재즈|jazz|피아노|piano|연주|뉴에이지/.test(t)) return 'classic';
+
+        // 6. 최신가요 · K-POP 전용 채널
+        if (isDigitalMusicOnly || /k-?pop|k\s+pop|가요|아이돌|최신가요|인기가요|멜론|차트|bts|soshi|k-?hip-?hop|k-?r&b|k-?wave/.test(text)) {
+          return 'kpop';
+        }
+
+        // 7. 뉴스 · 시사 · 종교 (태그 기반)
+        if (/뉴스|news|시사|talk|경제|종교|christian|religious|worship|gospel/.test(t)) return 'news';
+
+        // 8. 미분류 일반 한국 라디오는 지상파·FM으로 분류 (최신가요에 섞이지 않도록)
+        return 'fm';
       }
 
       function categoryMeta(cat) {
@@ -767,19 +1010,30 @@
           ]);
 
           const combined = [];
-          if (results[0].status === 'fulfilled') combined.push.apply(combined, results[0].value);
+          if (results[0].status === 'fulfilled') {
+            results[0].value.forEach(function (st) {
+              const n = (st.name || '').toLowerCase();
+              if (/sinhala|\bafn\b/.test(n)) return;
+              combined.push(st);
+            });
+          }
           if (results[1].status === 'fulfilled') {
-            // Keep K-POP stations that are Korean or K-POP focused (exclude unrelated foreign stations)
+            // Keep Korean stations or dedicated K-POP channels only (exclude mixed/unrelated foreign stations)
             results[1].value.forEach(function (st) {
               const cc = (st.countrycode || '').toUpperCase();
-              const nameTag = ((st.name || '') + ' ' + (st.tags || '')).toLowerCase();
-              if (cc === 'KR' || /k-?pop|korea|seoul|가요/.test(nameTag)) {
+              const n = (st.name || '').toLowerCase();
+              const t = (st.tags || '').toLowerCase();
+              if (/sinhala|\bafn\b|popasia/.test(n)) return;
+              if (cc === 'KR') {
+                combined.push(st);
+              } else if (/k-?pop|k\s+pop|bts|가요|k-?wave/.test(n) && !/anime|j-?pop|c-?pop|latin|salsa|cumbia|banda|gulf|arab/.test(n + ' ' + t)) {
                 combined.push(st);
               }
             });
           }
 
           const seenUrls = new Set(KOREAN_PRESETS.map(function (p) { return p.url; }));
+          const seenNames = new Set(KOREAN_PRESETS.map(function (p) { return p.name.toLowerCase().replace(/\s+/g, ''); }));
           const parsed = [];
 
           for (let i = 0; i < combined.length; i++) {
@@ -787,10 +1041,19 @@
             const url = (item.url_resolved || item.url || '').trim();
             if (!url.startsWith('https://')) continue;
             if (seenUrls.has(url)) continue;
-            seenUrls.add(url);
 
             const name = (item.name || '').trim();
             if (!name) continue;
+            const dynKey = detectDynamicStreamKey({ name: name, url: url });
+            // Skip duplicate expired MBC/SBS/KBS entries already provided via live dynamic presets
+            if (dynKey && PRESET_STREAM_KEYS.has(dynKey)) continue;
+            if (isDuplicatePresetStation(name, url)) continue;
+
+            const normName = name.toLowerCase().replace(/\s+/g, '');
+            if (seenNames.has(normName)) continue;
+            seenUrls.add(url);
+            seenNames.add(normName);
+
             const cat = classifyKoreanStation(name, item.tags || '');
             const meta = categoryMeta(cat);
             const tagsArr = (item.tags || '').split(',').map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 2);
@@ -800,6 +1063,7 @@
               name: name,
               subtitle: tagsArr.length ? tagsArr.join(' · ') : meta.label + ' 실시간 방송',
               url: url,
+              streamKey: dynKey || '',
               category: cat,
               badge: getBadgeText(name),
               badgeBg: meta.bg,
@@ -919,14 +1183,31 @@
       function updateMediaSession(station) {
         if (!('mediaSession' in navigator) || !station) return;
         try {
+          const np = state.nowPlaying;
+          const artworks = [];
+          if (np && np.artwork) {
+            artworks.push({ src: np.artwork, sizes: '512x512', type: 'image/jpeg' });
+          }
+          artworks.push(
+            { src: getAbsoluteAssetUrl('/icons/icon-192.png'), sizes: '192x192', type: 'image/png' },
+            { src: getAbsoluteAssetUrl('/icons/icon-512.png'), sizes: '512x512', type: 'image/png' }
+          );
+
+          const msTitle = np && np.display
+            ? (np.artist && np.title ? np.title : np.display)
+            : station.name;
+          const msArtist = np && np.display
+            ? (np.artist ? np.artist + ' · ' + station.name : station.name)
+            : (station.subtitle || '한국 라디오');
+          const msAlbum = np && np.display
+            ? station.name + ' · WaveFree 한국 라디오'
+            : 'WaveFree 한국 라디오';
+
           navigator.mediaSession.metadata = new MediaMetadata({
-            title: station.name,
-            artist: station.subtitle || '한국 라디오',
-            album: 'WaveFree 한국 라디오',
-            artwork: [
-              { src: getAbsoluteAssetUrl('/icons/icon-192.png'), sizes: '192x192', type: 'image/png' },
-              { src: getAbsoluteAssetUrl('/icons/icon-512.png'), sizes: '512x512', type: 'image/png' }
-            ]
+            title: msTitle,
+            artist: msArtist,
+            album: msAlbum,
+            artwork: artworks
           });
           navigator.mediaSession.setActionHandler('play', function () { resumePlayback(); });
           navigator.mediaSession.setActionHandler('pause', function () { pausePlayback(); });
@@ -941,7 +1222,426 @@
         }
       }
 
-      function startNativePlayback(url, seq) {
+      // =========================================================================
+      // 7-B. Live Now-Playing Metadata (LISTEN.moe WS + HLS ID3 + /api/nowplaying)
+      // =========================================================================
+      function normalizeTrackDisplay(artist, title, raw) {
+        const a = String(artist || '').trim();
+        const t = String(title || '').trim();
+        const r = String(raw || '').trim();
+        if (a && t) return a + ' - ' + t;
+        return r || t || a;
+      }
+
+      function setNowPlaying(info) {
+        if (!info) {
+          if (state.nowPlaying !== null) {
+            state.nowPlaying = null;
+            renderPlayer();
+            if (state.currentStation) updateMediaSession(state.currentStation);
+          }
+          return;
+        }
+        const display = normalizeTrackDisplay(info.artist, info.title, info.raw);
+        if (!display) return;
+        const next = {
+          raw: info.raw || display,
+          artist: String(info.artist || '').trim(),
+          title: String(info.title || '').trim() || display,
+          display: display,
+          artwork: info.artwork || '',
+          source: info.source || 'api'
+        };
+        const prev = state.nowPlaying;
+        if (prev && prev.display === next.display && prev.artwork === next.artwork) {
+          return;
+        }
+        state.nowPlaying = next;
+        renderPlayer();
+        if (state.currentStation) updateMediaSession(state.currentStation);
+      }
+
+      function closeListenMoeWs() {
+        if (listenMoeHeartbeatId !== null) {
+          window.clearInterval(listenMoeHeartbeatId);
+          listenMoeHeartbeatId = null;
+        }
+        if (listenMoeWs) {
+          try {
+            listenMoeWs.onopen = null;
+            listenMoeWs.onmessage = null;
+            listenMoeWs.onerror = null;
+            listenMoeWs.onclose = null;
+            listenMoeWs.close();
+          } catch (e) {}
+          listenMoeWs = null;
+        }
+      }
+
+      function stopNowPlayingWatcher(clearTrack) {
+        nowPlayingSeq += 1;
+        if (nowPlayingTimerId !== null) {
+          window.clearTimeout(nowPlayingTimerId);
+          nowPlayingTimerId = null;
+        }
+        if (nowPlayingAbort) {
+          try { nowPlayingAbort.abort(); } catch (e) {}
+          nowPlayingAbort = null;
+        }
+        closeListenMoeWs();
+        if (clearTrack) {
+          state.nowPlaying = null;
+        }
+      }
+
+      function decodeId3Text(bytes, encodingByte) {
+        if (!bytes || !bytes.length) return '';
+        let end = bytes.length;
+        while (end > 0 && bytes[end - 1] === 0) end -= 1;
+        const view = bytes.subarray(0, end);
+        if (!view.length) return '';
+        try {
+          if (encodingByte === 3) {
+            return new TextDecoder('utf-8', { fatal: false }).decode(view).trim();
+          }
+          if (encodingByte === 1) {
+            return new TextDecoder('utf-16', { fatal: false }).decode(view).trim();
+          }
+          if (encodingByte === 2) {
+            return new TextDecoder('utf-16be', { fatal: false }).decode(view).trim();
+          }
+          try {
+            return new TextDecoder('utf-8', { fatal: true }).decode(view).trim();
+          } catch (e) {
+            return new TextDecoder('euc-kr', { fatal: false }).decode(view).trim();
+          }
+        } catch (err) {
+          return '';
+        }
+      }
+
+      function parseId3Samples(samples) {
+        if (!Array.isArray(samples) || !samples.length) return null;
+        let title = '';
+        let artist = '';
+        for (let s = 0; s < samples.length; s++) {
+          const data = samples[s] && samples[s].data;
+          if (!data || data.length < 10) continue;
+          if (data[0] !== 0x49 || data[1] !== 0x44 || data[2] !== 0x33) continue; // 'ID3'
+          const version = data[3];
+          let pos = 10;
+          if (data[5] & 0x40) {
+            // Skip extended header
+            const extSize = (data[10] << 21) | (data[11] << 14) | (data[12] << 7) | data[13];
+            pos += extSize;
+          }
+          while (pos + 10 <= data.length) {
+            const frameId = String.fromCharCode(data[pos], data[pos + 1], data[pos + 2], data[pos + 3]);
+            if (!/^[A-Z0-9]{4}$/.test(frameId)) break;
+            const size = version === 4
+              ? ((data[pos + 4] & 0x7f) << 21) | ((data[pos + 5] & 0x7f) << 14) | ((data[pos + 6] & 0x7f) << 7) | (data[pos + 7] & 0x7f)
+              : (data[pos + 4] << 24) | (data[pos + 5] << 16) | (data[pos + 6] << 8) | data[pos + 7];
+            pos += 10;
+            if (size <= 0 || pos + size > data.length) break;
+            if (frameId === 'TIT2' || frameId === 'TPE1') {
+              const enc = data[pos];
+              const text = decodeId3Text(data.subarray(pos + 1, pos + size), enc);
+              if (frameId === 'TIT2' && text) title = text;
+              if (frameId === 'TPE1' && text) artist = text;
+            }
+            pos += size;
+          }
+        }
+        if (!title && !artist) return null;
+        return { artist: artist, title: title, raw: normalizeTrackDisplay(artist, title, ''), source: 'hls-id3' };
+      }
+
+      function bindNativeAudioTextTracks() {
+        if (!audio.textTracks) return;
+        const attachTrack = function (track) {
+          if (!track || track._wfBound) return;
+          if (track.kind !== 'metadata') return;
+          track._wfBound = true;
+          try { track.mode = 'hidden'; } catch (e) {}
+          track.addEventListener('cuechange', function () {
+            if (!state.currentStation || state.playbackState !== 'playing') return;
+            const cues = track.activeCues;
+            if (!cues || !cues.length) return;
+            let title = '';
+            let artist = '';
+            for (let i = 0; i < cues.length; i++) {
+              const cue = cues[i];
+              const val = cue && cue.value;
+              if (val && typeof val === 'object') {
+                const key = String(val.key || '').toUpperCase();
+                const info = String(val.data || val.info || '').trim();
+                if (key === 'TIT2' && info) title = info;
+                else if (key === 'TPE1' && info) artist = info;
+                else if (!title && info && info.includes(' - ')) title = info;
+              } else if (cue && typeof cue.text === 'string' && cue.text.trim()) {
+                const rawText = cue.text.trim();
+                if (!rawText.startsWith('{') && rawText.length >= 2) title = rawText;
+              }
+            }
+            if (title || artist) {
+              setNowPlaying({ artist: artist, title: title, raw: normalizeTrackDisplay(artist, title, ''), source: 'native-id3' });
+            }
+          });
+        };
+
+        for (let i = 0; i < audio.textTracks.length; i++) {
+          attachTrack(audio.textTracks[i]);
+        }
+        if (typeof audio.textTracks.addEventListener === 'function') {
+          audio.textTracks.addEventListener('addtrack', function (e) {
+            if (e && e.track) attachTrack(e.track);
+          });
+        }
+      }
+
+      async function fetchServerNowPlaying(station, watchSeq) {
+        const targetUrl = activeResolvedUrl || (station && station.url);
+        if (!station || !targetUrl) return;
+        if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+        if (nowPlayingAbort) {
+          try { nowPlayingAbort.abort(); } catch (e) {}
+        }
+        const controller = new AbortController();
+        nowPlayingAbort = controller;
+        const timeoutId = window.setTimeout(function () { controller.abort(); }, 6500);
+        try {
+          const res = await fetch('/api/nowplaying?url=' + encodeURIComponent(targetUrl), {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+            signal: controller.signal
+          });
+          window.clearTimeout(timeoutId);
+          if (watchSeq !== nowPlayingSeq || !state.currentStation || state.currentStation.id !== station.id) return;
+          if (!res.ok) return;
+          const data = await res.json();
+          if (watchSeq !== nowPlayingSeq || !state.currentStation || state.currentStation.id !== station.id) return;
+          if (data && data.ok && data.nowPlaying && data.nowPlaying.raw) {
+            setNowPlaying(data.nowPlaying);
+          }
+        } catch (err) {
+          window.clearTimeout(timeoutId);
+        }
+      }
+
+      function scheduleNowPlayingPoll(station, watchSeq, delayMs) {
+        if (nowPlayingTimerId !== null) {
+          window.clearTimeout(nowPlayingTimerId);
+          nowPlayingTimerId = null;
+        }
+        nowPlayingTimerId = window.setTimeout(function () {
+          nowPlayingTimerId = null;
+          if (watchSeq !== nowPlayingSeq || !state.currentStation || state.currentStation.id !== station.id) return;
+          if (state.playbackState === 'playing' && !audio.paused) {
+            fetchServerNowPlaying(station, watchSeq).finally(function () {
+              if (watchSeq !== nowPlayingSeq) return;
+              const nextDelay = document.hidden ? 30000 : 15000;
+              scheduleNowPlayingPoll(station, watchSeq, nextDelay);
+            });
+          } else {
+            scheduleNowPlayingPoll(station, watchSeq, 15000);
+          }
+        }, delayMs);
+      }
+
+      function connectListenMoeNowPlaying(station, watchSeq) {
+        closeListenMoeWs();
+        if (typeof window.WebSocket !== 'function') {
+          fetchServerNowPlaying(station, watchSeq);
+          scheduleNowPlayingPoll(station, watchSeq, 15000);
+          return;
+        }
+        try {
+          const ws = new WebSocket('wss://listen.moe/kpop/gateway_v2');
+          listenMoeWs = ws;
+          ws.onmessage = function (ev) {
+            if (watchSeq !== nowPlayingSeq) return;
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.op === 0 && msg.d && msg.d.heartbeat) {
+                if (listenMoeHeartbeatId !== null) window.clearInterval(listenMoeHeartbeatId);
+                listenMoeHeartbeatId = window.setInterval(function () {
+                  if (ws.readyState === 1) {
+                    try { ws.send(JSON.stringify({ op: 9 })); } catch (e) {}
+                  }
+                }, msg.d.heartbeat);
+              } else if (msg.op === 1 && msg.d && msg.d.song) {
+                const song = msg.d.song;
+                const title = String(song.title || '').trim();
+                const artists = Array.isArray(song.artists)
+                  ? song.artists.map(function (a) { return (a && (a.name || a.nameRomaji)) || ''; }).filter(Boolean).join(', ')
+                  : '';
+                let artwork = '';
+                if (Array.isArray(song.albums) && song.albums.length && song.albums[0] && song.albums[0].image) {
+                  artwork = 'https://cdn.listen.moe/covers/' + song.albums[0].image;
+                }
+                if (title || artists) {
+                  setNowPlaying({
+                    artist: artists,
+                    title: title,
+                    raw: normalizeTrackDisplay(artists, title, ''),
+                    artwork: artwork,
+                    source: 'listen-moe'
+                  });
+                }
+              }
+            } catch (e) {}
+          };
+          ws.onerror = function () {
+            if (watchSeq !== nowPlayingSeq) return;
+            closeListenMoeWs();
+            fetchServerNowPlaying(station, watchSeq);
+            scheduleNowPlayingPoll(station, watchSeq, 15000);
+          };
+          ws.onclose = function () {
+            if (watchSeq !== nowPlayingSeq) return;
+            closeListenMoeWs();
+            if (state.playbackState === 'playing' && state.currentStation && state.currentStation.id === station.id) {
+              scheduleNowPlayingPoll(station, watchSeq, 15000);
+            }
+          };
+        } catch (err) {
+          fetchServerNowPlaying(station, watchSeq);
+          scheduleNowPlayingPoll(station, watchSeq, 15000);
+        }
+      }
+
+      function startNowPlayingWatcher(station) {
+        if (!station || !station.url) return;
+        stopNowPlayingWatcher(false);
+        const watchSeq = nowPlayingSeq;
+
+        if (station.url.toLowerCase().includes('listen.moe/kpop')) {
+          connectListenMoeNowPlaying(station, watchSeq);
+          return;
+        }
+
+        fetchServerNowPlaying(station, watchSeq).finally(function () {
+          if (watchSeq !== nowPlayingSeq) return;
+          scheduleNowPlayingPoll(station, watchSeq, document.hidden ? 30000 : 15000);
+        });
+      }
+
+      function clearPendingAutoResume() {
+        pendingAutoResumeStation = null;
+        if (pendingAutoResumeHandler) {
+          document.removeEventListener('pointerdown', pendingAutoResumeHandler, true);
+          document.removeEventListener('keydown', pendingAutoResumeHandler, true);
+          pendingAutoResumeHandler = null;
+        }
+      }
+
+      function armPendingAutoResume(station) {
+        clearPendingAutoResume();
+        if (!station) return;
+        pendingAutoResumeStation = station;
+        pendingAutoResumeHandler = function (ev) {
+          const target = ev && ev.target;
+          const st = pendingAutoResumeStation;
+          clearPendingAutoResume();
+          if (!st || state.playbackState === 'playing' || state.playbackState === 'loading') return;
+          // 이미 다른 채널이나 재생/일시정지 버튼을 직접 누른 경우는 그 클릭에 맡김
+          if (target && typeof target.closest === 'function') {
+            if (target.closest('.station-row') || target.closest('#btn-play-pause') || target.closest('#btn-mini-play')) {
+              return;
+            }
+          }
+          playStation(st, { forcePlay: true });
+        };
+        document.addEventListener('pointerdown', pendingAutoResumeHandler, true);
+        document.addEventListener('keydown', pendingAutoResumeHandler, true);
+      }
+
+      function handleAutoplayBlocked(station, fromAutoResume) {
+        state.playbackState = 'paused';
+        setMediaPlaybackState('paused');
+        renderPlayer();
+        renderList();
+        if (fromAutoResume && station) {
+          armPendingAutoResume(station);
+          showToast('화면을 한 번 터치하면 "' + station.name + '" 재생이 바로 시작돼요.', 'info');
+        } else {
+          showToast('재생 버튼을 한 번 더 눌러주세요.', 'info');
+        }
+      }
+
+      async function resolveDirectFallbackUrl(streamKey) {
+        // SBS / KBS 공식 API는 CORS를 허용하므로 /api/stream 실패 시 브라우저 직접 조회 폴백
+        const directMap = {
+          'sbs-lovefm': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/lovepc/lovefm?protocol=hls&ssl=Y' },
+          'sbs-powerfm': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/powerpc/powerfm?protocol=hls&ssl=Y' },
+          'sbs-gorillam': { type: 'text', url: 'https://apis.sbs.co.kr/play-api/1.0/livestream/dmbpc/gorillam?protocol=hls&ssl=Y' },
+          'kbs-1radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/21' },
+          'kbs-2radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/22' },
+          'kbs-3radio': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/23' },
+          'kbs-1fm': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/24' },
+          'kbs-2fm': { type: 'kbs', url: 'https://cfpwwwapi.kbs.co.kr/api/v1/landing/live/channel_code/25' }
+        };
+        const spec = directMap[streamKey];
+        if (!spec) return '';
+        const res = await fetch(spec.url);
+        if (!res.ok) return '';
+        const text = (await res.text()).trim();
+        if (spec.type === 'kbs') {
+          const data = JSON.parse(text);
+          const items = Array.isArray(data && data.channel_item) ? data.channel_item : [];
+          const found = items.find(function (i) { return i && i.service_url && i.service_url.includes('.m3u8'); });
+          return found ? found.service_url.trim() : '';
+        }
+        return text.startsWith('https://') ? text.split(/\s+/)[0] : '';
+      }
+
+      async function resolveStationStreamUrl(station, bypassCache) {
+        const streamKey = detectDynamicStreamKey(station);
+        if (!streamKey) return station.url;
+
+        const cached = streamUrlCache[streamKey];
+        if (!bypassCache && cached && Date.now() - cached.fetchedAt < 300000 && cached.url) {
+          return cached.url;
+        }
+
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          try {
+            const controller = new AbortController();
+            const timer = window.setTimeout(function () { controller.abort(); }, 6500);
+            const res = await fetch('/api/stream?channel=' + encodeURIComponent(streamKey), {
+              method: 'GET',
+              headers: { Accept: 'application/json' },
+              cache: 'no-store',
+              signal: controller.signal
+            });
+            window.clearTimeout(timer);
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.ok && data.url && data.url.startsWith('https://')) {
+                streamUrlCache[streamKey] = { url: data.url, fetchedAt: Date.now() };
+                return data.url;
+              }
+            }
+          } catch (err) {
+            // Fall through to direct fallback
+          }
+        }
+
+        try {
+          const directUrl = await resolveDirectFallbackUrl(streamKey);
+          if (directUrl && directUrl.startsWith('https://')) {
+            streamUrlCache[streamKey] = { url: directUrl, fetchedAt: Date.now() };
+            return directUrl;
+          }
+        } catch (err) {
+          // Ignore fallback failure
+        }
+
+        return station.url;
+      }
+
+      function startNativePlayback(url, seq, fromAutoResume) {
         destroyHls();
         audio.src = url;
         audio.load();
@@ -951,11 +1651,7 @@
             if (seq !== playSessionSeq || state.userPaused) return;
             if (err && err.name === 'AbortError') return;
             if (err && err.name === 'NotAllowedError') {
-              state.playbackState = 'paused';
-              setMediaPlaybackState('paused');
-              renderPlayer();
-              renderList();
-              showToast('브라우저에서 재생을 눌러 다시 시작해 주세요.', 'info');
+              handleAutoplayBlocked(state.currentStation, fromAutoResume);
               return;
             }
             if (state.playbackState === 'loading') handleStreamError();
@@ -984,42 +1680,13 @@
           if (seq !== playSessionSeq || state.userPaused || !state.currentStation || state.currentStation.id !== stationToRetry.id) {
             return;
           }
-          playStation(stationToRetry, { forcePlay: true, keepReconnectCount: true });
+          playStation(stationToRetry, { forcePlay: true, keepReconnectCount: true, bypassCache: true });
         }, delay);
       }
 
-      function playStation(station, opts) {
-        if (!station || !station.url) return;
-        const options = opts || {};
-        const same = state.currentStation && state.currentStation.id === station.id;
-        if (same && !options.forcePlay && state.playbackState === 'playing') {
-          pausePlayback();
-          return;
-        }
-
-        clearReconnectTimer();
-        if (!options.keepReconnectCount) {
-          streamReconnectAttempts = 0;
-        }
-        const seq = ++playSessionSeq;
-
-        state.currentStation = station;
-        state.userPaused = false;
-        state.playbackState = 'loading';
-        if (!same) {
-          state.elapsedSeconds = 0;
-          state.elapsedBaseSeconds = 0;
-          state.elapsedStartedAt = 0;
-        }
-        updateMediaSession(station);
-        renderPlayer();
-        renderList();
-
-        destroyHls();
-        audio.pause();
-        audio.removeAttribute('src');
-
-        const url = station.url;
+      function startResolvedStream(station, url, seq, fromAutoResume) {
+        if (seq !== playSessionSeq || state.userPaused) return;
+        activeResolvedUrl = url;
         const isHls = url.toLowerCase().includes('.m3u8');
 
         applyVolume();
@@ -1027,7 +1694,7 @@
         // iOS/iPadOS 및 Safari에서는 ManagedMediaSource(HLS.js)가 화면 잠금/백그라운드에서
         // JS 쓰로틀링으로 끊기므로 OS 네이티브 HLS 엔진을 최우선으로 사용
         if (isHls && shouldPreferNativeHls()) {
-          startNativePlayback(url, seq);
+          startNativePlayback(url, seq, fromAutoResume);
           return;
         }
 
@@ -1056,6 +1723,11 @@
           });
           hlsInstance.loadSource(url);
           hlsInstance.attachMedia(audio);
+          hlsInstance.on(window.Hls.Events.FRAG_PARSING_METADATA, function (_, data) {
+            if (seq !== playSessionSeq || state.userPaused || !data || !data.samples) return;
+            const parsed = parseId3Samples(data.samples);
+            if (parsed) setNowPlaying(parsed);
+          });
           hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (seq !== playSessionSeq || state.userPaused) return;
             const p = audio.play();
@@ -1064,11 +1736,7 @@
                 if (seq !== playSessionSeq || state.userPaused) return;
                 if (err && err.name === 'AbortError') return;
                 if (err && err.name === 'NotAllowedError') {
-                  state.playbackState = 'paused';
-                  setMediaPlaybackState('paused');
-                  renderPlayer();
-                  renderList();
-                  showToast('재생 버튼을 한 번 더 눌러주세요.', 'info');
+                  handleAutoplayBlocked(station, fromAutoResume);
                   return;
                 }
                 handleStreamError();
@@ -1077,6 +1745,16 @@
           });
           hlsInstance.on(window.Hls.Events.ERROR, function (_, data) {
             if (seq !== playSessionSeq || state.userPaused || !data || !data.fatal) return;
+
+            // 동적 토큰 스트림에서 403/401 등으로 만료 시 캐시 비우고 새 토큰 재발급
+            const dynKey = detectDynamicStreamKey(station);
+            const httpCode = data.response && data.response.code;
+            if (dynKey && (httpCode === 401 || httpCode === 403 || httpCode === 410)) {
+              delete streamUrlCache[dynKey];
+              destroyHls();
+              scheduleReconnect(800);
+              return;
+            }
 
             if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && hlsNetworkRetryCount < 6) {
               hlsNetworkRetryCount += 1;
@@ -1106,18 +1784,77 @@
 
             destroyHls();
             if (canPlayNativeHls()) {
-              startNativePlayback(url, seq);
+              startNativePlayback(url, seq, fromAutoResume);
             } else {
               scheduleReconnect();
             }
           });
         } else {
-          startNativePlayback(url, seq);
+          startNativePlayback(url, seq, fromAutoResume);
         }
+      }
+
+      function playStation(station, opts) {
+        if (!station || !station.url) return;
+        const options = opts || {};
+        clearPendingAutoResume();
+        const same = state.currentStation && state.currentStation.id === station.id;
+        if (same && !options.forcePlay && state.playbackState === 'playing') {
+          pausePlayback();
+          return;
+        }
+
+        clearReconnectTimer();
+        if (!options.keepReconnectCount) {
+          streamReconnectAttempts = 0;
+        }
+        const seq = ++playSessionSeq;
+
+        state.currentStation = station;
+        state.userPaused = false;
+        state.playbackState = 'loading';
+        if (!same) {
+          state.nowPlaying = null;
+          state.elapsedSeconds = 0;
+          state.elapsedBaseSeconds = 0;
+          state.elapsedStartedAt = 0;
+        }
+        saveLastStation(station, true);
+        stopNowPlayingWatcher(!same);
+        updateMediaSession(station);
+        renderPlayer();
+        renderList();
+
+        destroyHls();
+        audio.pause();
+        audio.removeAttribute('src');
+        activeResolvedUrl = '';
+
+        const streamKey = detectDynamicStreamKey(station);
+        const cached = streamKey ? streamUrlCache[streamKey] : null;
+        if (!streamKey) {
+          startResolvedStream(station, station.url, seq, Boolean(options.fromAutoResume));
+          return;
+        }
+        if (!options.bypassCache && cached && Date.now() - cached.fetchedAt < 300000 && cached.url) {
+          startResolvedStream(station, cached.url, seq, Boolean(options.fromAutoResume));
+          return;
+        }
+
+        resolveStationStreamUrl(station, Boolean(options.bypassCache))
+          .then(function (resolvedUrl) {
+            if (seq !== playSessionSeq || state.userPaused) return;
+            startResolvedStream(station, resolvedUrl || station.url, seq, Boolean(options.fromAutoResume));
+          })
+          .catch(function () {
+            if (seq !== playSessionSeq || state.userPaused) return;
+            handleStreamError();
+          });
       }
 
       function handleStreamError() {
         clearReconnectTimer();
+        stopNowPlayingWatcher(false);
         state.playbackState = 'error';
         stopElapsed();
         setMediaPlaybackState('paused');
@@ -1127,8 +1864,11 @@
       }
 
       function pausePlayback() {
+        clearPendingAutoResume();
         clearReconnectTimer();
+        stopNowPlayingWatcher(false);
         state.userPaused = true;
+        if (state.currentStation) saveLastStation(state.currentStation, false);
         if (hlsInstance) {
           try { hlsInstance.stopLoad(); } catch (e) {}
         }
@@ -1142,13 +1882,17 @@
       }
 
       function stopPlayback() {
+        clearPendingAutoResume();
         clearReconnectTimer();
+        stopNowPlayingWatcher(true);
         playSessionSeq += 1;
         state.userPaused = true;
+        if (state.currentStation) saveLastStation(state.currentStation, false);
         destroyHls();
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
+        activeResolvedUrl = '';
         state.playbackState = 'paused';
         stopElapsed();
         setMediaPlaybackState('none');
@@ -1216,25 +1960,31 @@
       }
 
       function playAdjacent(delta) {
-        const list = getFilteredList();
+        // 즐겨찾기 채널이 있으면 어느 탭/잠금화면에서든 즐겨찾기 목록 안에서 순환
+        const list = state.favorites.length ? state.favorites : getFilteredList();
         if (!list.length) return;
         if (!state.currentStation) {
-          playStation(list[0], { forcePlay: true });
+          playStation(list[delta < 0 ? list.length - 1 : 0], { forcePlay: true });
           return;
         }
         const idx = list.findIndex(function (s) { return s.id === state.currentStation.id; });
-        const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+        const nextIdx = idx < 0
+          ? (delta < 0 ? list.length - 1 : 0)
+          : (idx + delta + list.length) % list.length;
         playStation(list[nextIdx], { forcePlay: true });
       }
 
       audio.addEventListener('playing', function () {
+        clearPendingAutoResume();
         clearReconnectTimer();
         streamReconnectAttempts = 0;
         hlsNetworkRetryCount = 0;
         hlsMediaRetryCount = 0;
         state.userPaused = false;
         state.playbackState = 'playing';
+        if (state.currentStation) saveLastStation(state.currentStation, true);
         startElapsed();
+        startNowPlayingWatcher(state.currentStation);
         updateMediaSession(state.currentStation);
         setMediaPlaybackState('playing');
         renderPlayer();
@@ -1245,6 +1995,7 @@
         if (state.userPaused || !state.currentStation) return;
         if (state.playbackState === 'loading' || state.playbackState === 'error') return;
         // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
+        stopNowPlayingWatcher(false);
         state.playbackState = 'paused';
         stopElapsed();
         setMediaPlaybackState('paused');
@@ -1301,12 +2052,16 @@
         if (document.visibilityState !== 'visible') return;
         if (state.playbackState === 'playing') {
           syncElapsedDisplay();
+          if (state.currentStation && !audio.paused && !listenMoeWs) {
+            fetchServerNowPlaying(state.currentStation, nowPlayingSeq);
+          }
         }
         if (state.sleepEndAt > 0) {
           tickSleepTimer();
         }
         if (!state.currentStation) return;
         if (!state.userPaused && state.playbackState === 'playing' && audio.paused) {
+          stopNowPlayingWatcher(false);
           state.playbackState = 'paused';
           stopElapsed();
           setMediaPlaybackState('paused');
@@ -1410,6 +2165,8 @@
           nowInitials.textContent = 'KR';
           nowEq.classList.add('hidden');
           nowElapsed.classList.add('hidden');
+          nowTrackBox.classList.add('hidden');
+          nowTrackText.textContent = '';
           statusPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-tossBg text-tossSub';
           statusDot.className = 'w-2 h-2 rounded-full bg-tossMuted';
           statusText.textContent = '재생 대기 중';
@@ -1424,6 +2181,15 @@
         nowSubtitle.textContent = st.subtitle || '한국 실시간 라디오';
         nowInitials.textContent = st.badge || getBadgeText(st.name);
         nowBadge.className = 'relative w-16 h-16 rounded-[20px] flex items-center justify-center shrink-0 font-extrabold text-lg tracking-tight overflow-hidden ' + (st.badgeBg || 'bg-tossBlueSoft text-tossBlue');
+
+        const npDisplay = state.nowPlaying && state.nowPlaying.display ? state.nowPlaying.display : '';
+        if (npDisplay) {
+          nowTrackText.textContent = npDisplay;
+          nowTrackBox.classList.remove('hidden');
+        } else {
+          nowTrackText.textContent = '';
+          nowTrackBox.classList.add('hidden');
+        }
 
         const tagPills = [];
         if (st.codec) tagPills.push(st.codec);
@@ -1447,7 +2213,7 @@
           btnPlayPause.innerHTML = '<i data-lucide="pause" class="w-5 h-5 fill-current"></i>';
           btnMiniPlay.innerHTML = '<i data-lucide="pause" class="w-4 h-4 fill-current"></i>';
           miniDot.className = 'w-2.5 h-2.5 rounded-full bg-tossMint shrink-0';
-          miniStatus.textContent = '실시간 재생 중';
+          miniStatus.textContent = npDisplay ? '♪ ' + npDisplay : '실시간 재생 중';
         } else if (ps === 'loading') {
           statusPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-tossBlueSoft text-tossBlue';
           statusDot.className = 'w-2 h-2 rounded-full bg-tossBlue';
@@ -1723,64 +2489,6 @@
         showToast('"' + name + '" 채널을 등록했어요', 'info');
       });
 
-      // Export / Import JSON
-      btnExportJson.addEventListener('click', function () {
-        const data = {
-          app: 'WaveFree-Korea-Radio',
-          exportedAt: new Date().toISOString(),
-          favorites: state.favorites,
-          customStations: state.customStations
-        };
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'korea-radio-backup.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast('백업 파일을 저장했어요', 'info');
-      });
-
-      importJsonInput.addEventListener('change', function (e) {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function () {
-          try {
-            const parsed = JSON.parse(String(reader.result || '{}'));
-            let added = 0;
-            if (Array.isArray(parsed.favorites)) {
-              parsed.favorites.forEach(function (st) {
-                if (st && st.id && st.url && st.url.startsWith('https://') && !isFav(st.id)) {
-                  state.favorites.push(st);
-                  added++;
-                }
-              });
-              saveStore(KEYS.FAVS, state.favorites);
-            }
-            if (Array.isArray(parsed.customStations)) {
-              parsed.customStations.forEach(function (st) {
-                const dup = state.customStations.some(function (c) { return c.url === st.url; });
-                if (st && st.name && st.url && st.url.startsWith('https://') && !dup) {
-                  state.customStations.push(st);
-                  added++;
-                }
-              });
-              saveStore(KEYS.CUSTOM, state.customStations);
-            }
-            updateFavBadge();
-            renderList();
-            showToast(added + '개 채널을 복원했어요', 'info');
-          } catch (err) {
-            showToast('올바른 백업 파일이 아니에요', 'error');
-          }
-          importJsonInput.value = '';
-        };
-        reader.readAsText(file);
-      });
-
       // Sleep Timer Bottom Sheet
       btnSleepTimer.addEventListener('click', function () { modalSleep.classList.remove('hidden'); });
       btnCloseSleep.addEventListener('click', function () { modalSleep.classList.add('hidden'); });
@@ -1832,7 +2540,6 @@
         }
       });
 
-      btnOpenPwaGuide.addEventListener('click', openPwaModal);
       btnClosePwa.addEventListener('click', function () { modalPwa.classList.add('hidden'); });
       btnConfirmPwa.addEventListener('click', function () { modalPwa.classList.add('hidden'); });
       modalPwa.addEventListener('click', function (e) {
@@ -1851,12 +2558,33 @@
       }
 
       function init() {
+        bindNativeAudioTextTracks();
         updateFavBadge();
         applyVolume();
         renderTabs();
-        renderPlayer();
-        renderList();
-        refreshIcons();
+
+        const lastSaved = loadLastStation();
+        if (lastSaved && lastSaved.station) {
+          if (lastSaved.wasPlaying) {
+            renderPlayer();
+            renderList();
+            refreshIcons();
+            playStation(lastSaved.station, { forcePlay: true, fromAutoResume: true });
+          } else {
+            state.currentStation = lastSaved.station;
+            state.playbackState = 'paused';
+            state.userPaused = true;
+            updateMediaSession(lastSaved.station);
+            renderPlayer();
+            renderList();
+            refreshIcons();
+          }
+        } else {
+          renderPlayer();
+          renderList();
+          refreshIcons();
+        }
+
         loadKoreanDirectory(false);
       }
 

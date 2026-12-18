@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wavefree-kr-pwa-v2';
+const CACHE_NAME = 'wavefree-kr-pwa-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,10 +31,11 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Never intercept live audio streams or external Radio Browser API calls
+  // Never intercept live audio streams, API calls, or external Radio Browser requests
   if (
     req.method !== 'GET' ||
     url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
     req.destination === 'audio' ||
     url.pathname.endsWith('.m3u8') ||
     url.pathname.endsWith('.mp3') ||
