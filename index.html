@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#3182F6" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="한국라디오" />
@@ -108,8 +109,8 @@
   </style>
 </head>
 <body class="min-h-screen bg-tossBg text-tossInk font-sans">
-  <!-- Native Audio Engine (HLS.js + Direct MP3/AAC) -->
-  <audio id="radio-audio" playsinline preload="none"></audio>
+  <!-- Native Audio Engine (Native HLS on Apple/Safari + Resilient HLS.js + Direct MP3/AAC) -->
+  <audio id="radio-audio" playsinline webkit-playsinline x-webkit-airplay="allow" preload="none"></audio>
 
   <!-- Centered Mobile-First Toss App Shell -->
   <div class="max-w-[540px] mx-auto min-h-screen flex flex-col relative">
@@ -490,8 +491,11 @@
       const KEYS = {
         FAVS: 'wavefree_kr_favs_v2',
         CUSTOM: 'wavefree_kr_custom_v2',
-        VOL: 'wavefree_kr_vol_v2'
+        VOL: 'wavefree_kr_vol_v2',
+        LAST_TAB: 'wavefree_kr_last_tab_v2'
       };
+
+      const PERSISTED_TABS = ['home', 'kpop', 'favorites'];
 
       function loadStore(key, fallback) {
         try {
@@ -510,11 +514,22 @@
         }
       }
 
+      function loadInitialTab() {
+        const saved = loadStore(KEYS.LAST_TAB, 'home');
+        return PERSISTED_TABS.includes(saved) ? saved : 'home';
+      }
+
+      function saveLastTab(tab) {
+        if (PERSISTED_TABS.includes(tab)) {
+          saveStore(KEYS.LAST_TAB, tab);
+        }
+      }
+
       // =========================================================================
       // 3. State
       // =========================================================================
       const state = {
-        activeTab: 'home', // 'home' | 'kpop' | 'favorites' | 'more'
+        activeTab: loadInitialTab(), // 'home' | 'kpop' | 'favorites' | 'more'
         selectedCategory: 'all',
         searchQuery: '',
         liveKoreanStations: [],
@@ -524,17 +539,26 @@
         customStations: loadStore(KEYS.CUSTOM, []),
         currentStation: null,
         playbackState: 'idle', // 'idle' | 'loading' | 'playing' | 'paused' | 'error'
+        userPaused: true,
         volume: typeof loadStore(KEYS.VOL, 0.85) === 'number' ? loadStore(KEYS.VOL, 0.85) : 0.85,
         muted: false,
         elapsedSeconds: 0,
+        elapsedBaseSeconds: 0,
+        elapsedStartedAt: 0,
         elapsedTimerId: null,
         sleepRemaining: 0,
+        sleepEndAt: 0,
         sleepTimerId: null,
         preFadeVolume: 0.85,
         deferredInstallPrompt: null
       };
 
       let hlsInstance = null;
+      let hlsNetworkRetryCount = 0;
+      let hlsMediaRetryCount = 0;
+      let reconnectTimerId = null;
+      let streamReconnectAttempts = 0;
+      let playSessionSeq = 0;
 
       // =========================================================================
       // 4. DOM Elements
@@ -802,16 +826,53 @@
       }
 
       // =========================================================================
-      // 7. Audio Engine (HLS.js + Native HTML5 + MediaSession API)
+      // 7. Audio Engine (Native HLS Priority + Resilient HLS.js + MediaSession API)
       // =========================================================================
+      function clearReconnectTimer() {
+        if (reconnectTimerId !== null) {
+          window.clearTimeout(reconnectTimerId);
+          reconnectTimerId = null;
+        }
+      }
+
       function destroyHls() {
         if (hlsInstance) {
           try { hlsInstance.destroy(); } catch (e) {}
           hlsInstance = null;
         }
+        hlsNetworkRetryCount = 0;
+        hlsMediaRetryCount = 0;
+      }
+
+      function canPlayNativeHls() {
+        return Boolean(
+          audio.canPlayType('application/vnd.apple.mpegurl') ||
+          audio.canPlayType('application/x-mpegURL')
+        );
+      }
+
+      function shouldPreferNativeHls() {
+        if (!canPlayNativeHls()) return false;
+        const ua = navigator.userAgent || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isSafari = /^((?!chrome|android|crios|fxios|edgios).)*safari/i.test(ua);
+        return isIOS || isSafari;
+      }
+
+      function syncElapsedDisplay() {
+        if (state.playbackState === 'playing' && state.elapsedStartedAt > 0) {
+          state.elapsedSeconds = state.elapsedBaseSeconds + Math.floor((Date.now() - state.elapsedStartedAt) / 1000);
+        }
+        nowElapsed.textContent = formatTime(state.elapsedSeconds);
       }
 
       function stopElapsed() {
+        if (state.elapsedStartedAt > 0) {
+          state.elapsedSeconds = state.elapsedBaseSeconds + Math.floor((Date.now() - state.elapsedStartedAt) / 1000);
+          state.elapsedBaseSeconds = state.elapsedSeconds;
+          state.elapsedStartedAt = 0;
+        }
         if (state.elapsedTimerId !== null) {
           window.clearInterval(state.elapsedTimerId);
           state.elapsedTimerId = null;
@@ -820,10 +881,12 @@
 
       function startElapsed() {
         stopElapsed();
+        state.elapsedBaseSeconds = state.elapsedSeconds;
+        state.elapsedStartedAt = Date.now();
+        syncElapsedDisplay();
         state.elapsedTimerId = window.setInterval(function () {
           if (state.playbackState === 'playing') {
-            state.elapsedSeconds += 1;
-            nowElapsed.textContent = formatTime(state.elapsedSeconds);
+            syncElapsedDisplay();
           }
         }, 1000);
       }
@@ -836,34 +899,118 @@
         refreshIcons();
       }
 
+      function getAbsoluteAssetUrl(path) {
+        try {
+          return new URL(path, window.location.origin).href;
+        } catch (err) {
+          return path;
+        }
+      }
+
+      function setMediaPlaybackState(msState) {
+        if (!('mediaSession' in navigator)) return;
+        try {
+          navigator.mediaSession.playbackState = msState;
+        } catch (err) {
+          // Ignore unsupported browser
+        }
+      }
+
       function updateMediaSession(station) {
         if (!('mediaSession' in navigator) || !station) return;
         try {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: station.name,
             artist: station.subtitle || '한국 라디오',
-            album: 'WaveFree 한국 라디오'
+            album: 'WaveFree 한국 라디오',
+            artwork: [
+              { src: getAbsoluteAssetUrl('/icons/icon-192.png'), sizes: '192x192', type: 'image/png' },
+              { src: getAbsoluteAssetUrl('/icons/icon-512.png'), sizes: '512x512', type: 'image/png' }
+            ]
           });
-          navigator.mediaSession.setActionHandler('play', function () { togglePlayPause(); });
+          navigator.mediaSession.setActionHandler('play', function () { resumePlayback(); });
           navigator.mediaSession.setActionHandler('pause', function () { pausePlayback(); });
+          navigator.mediaSession.setActionHandler('stop', function () { stopPlayback(); });
           navigator.mediaSession.setActionHandler('previoustrack', function () { playAdjacent(-1); });
           navigator.mediaSession.setActionHandler('nexttrack', function () { playAdjacent(1); });
+          try { navigator.mediaSession.setActionHandler('seekbackward', null); } catch (e) {}
+          try { navigator.mediaSession.setActionHandler('seekforward', null); } catch (e) {}
+          try { navigator.mediaSession.setActionHandler('seekto', null); } catch (e) {}
         } catch (err) {
           // Ignore unsupported browser
         }
       }
 
-      function playStation(station) {
+      function startNativePlayback(url, seq) {
+        destroyHls();
+        audio.src = url;
+        audio.load();
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            if (seq !== playSessionSeq || state.userPaused) return;
+            if (err && err.name === 'AbortError') return;
+            if (err && err.name === 'NotAllowedError') {
+              state.playbackState = 'paused';
+              setMediaPlaybackState('paused');
+              renderPlayer();
+              renderList();
+              showToast('브라우저에서 재생을 눌러 다시 시작해 주세요.', 'info');
+              return;
+            }
+            if (state.playbackState === 'loading') handleStreamError();
+          });
+        }
+      }
+
+      function scheduleReconnect(reasonDelayMs) {
+        if (state.userPaused || !state.currentStation) return;
+        if (streamReconnectAttempts >= 5) {
+          handleStreamError();
+          return;
+        }
+        clearReconnectTimer();
+        streamReconnectAttempts += 1;
+        const delay = typeof reasonDelayMs === 'number'
+          ? reasonDelayMs
+          : Math.min(12000, 1500 * streamReconnectAttempts);
+        const stationToRetry = state.currentStation;
+        const seq = playSessionSeq;
+        state.playbackState = 'loading';
+        renderPlayer();
+
+        reconnectTimerId = window.setTimeout(function () {
+          reconnectTimerId = null;
+          if (seq !== playSessionSeq || state.userPaused || !state.currentStation || state.currentStation.id !== stationToRetry.id) {
+            return;
+          }
+          playStation(stationToRetry, { forcePlay: true, keepReconnectCount: true });
+        }, delay);
+      }
+
+      function playStation(station, opts) {
         if (!station || !station.url) return;
+        const options = opts || {};
         const same = state.currentStation && state.currentStation.id === station.id;
-        if (same && state.playbackState === 'playing') {
+        if (same && !options.forcePlay && state.playbackState === 'playing') {
           pausePlayback();
           return;
         }
 
+        clearReconnectTimer();
+        if (!options.keepReconnectCount) {
+          streamReconnectAttempts = 0;
+        }
+        const seq = ++playSessionSeq;
+
         state.currentStation = station;
+        state.userPaused = false;
         state.playbackState = 'loading';
-        if (!same) state.elapsedSeconds = 0;
+        if (!same) {
+          state.elapsedSeconds = 0;
+          state.elapsedBaseSeconds = 0;
+          state.elapsedStartedAt = 0;
+        }
         updateMediaSession(station);
         renderPlayer();
         renderList();
@@ -877,63 +1024,194 @@
 
         applyVolume();
 
+        // iOS/iPadOS 및 Safari에서는 ManagedMediaSource(HLS.js)가 화면 잠금/백그라운드에서
+        // JS 쓰로틀링으로 끊기므로 OS 네이티브 HLS 엔진을 최우선으로 사용
+        if (isHls && shouldPreferNativeHls()) {
+          startNativePlayback(url, seq);
+          return;
+        }
+
         if (isHls && window.Hls && window.Hls.isSupported()) {
-          hlsInstance = new window.Hls({ enableWorker: true, lowLatencyMode: true });
+          hlsNetworkRetryCount = 0;
+          hlsMediaRetryCount = 0;
+          hlsInstance = new window.Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            backBufferLength: 30,
+            maxBufferLength: 60,
+            maxMaxBufferLength: 180,
+            maxBufferHole: 1.5,
+            liveSyncDurationCount: 4,
+            liveMaxLatencyDurationCount: 12,
+            startFragPrefetch: true,
+            manifestLoadingTimeOut: 20000,
+            manifestLoadingMaxRetry: 8,
+            manifestLoadingRetryDelay: 1500,
+            levelLoadingTimeOut: 20000,
+            levelLoadingMaxRetry: 8,
+            levelLoadingRetryDelay: 1500,
+            fragLoadingTimeOut: 20000,
+            fragLoadingMaxRetry: 8,
+            fragLoadingRetryDelay: 1500
+          });
           hlsInstance.loadSource(url);
           hlsInstance.attachMedia(audio);
           hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
+            if (seq !== playSessionSeq || state.userPaused) return;
             const p = audio.play();
             if (p && typeof p.catch === 'function') {
-              p.catch(function () { handleStreamError(); });
+              p.catch(function (err) {
+                if (seq !== playSessionSeq || state.userPaused) return;
+                if (err && err.name === 'AbortError') return;
+                if (err && err.name === 'NotAllowedError') {
+                  state.playbackState = 'paused';
+                  setMediaPlaybackState('paused');
+                  renderPlayer();
+                  renderList();
+                  showToast('재생 버튼을 한 번 더 눌러주세요.', 'info');
+                  return;
+                }
+                handleStreamError();
+              });
             }
           });
           hlsInstance.on(window.Hls.Events.ERROR, function (_, data) {
-            if (data && data.fatal) {
-              destroyHls();
-              handleStreamError();
+            if (seq !== playSessionSeq || state.userPaused || !data || !data.fatal) return;
+
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && hlsNetworkRetryCount < 6) {
+              hlsNetworkRetryCount += 1;
+              state.playbackState = 'loading';
+              renderPlayer();
+              const retryDelay = Math.min(8000, 1200 * hlsNetworkRetryCount);
+              window.setTimeout(function () {
+                if (seq !== playSessionSeq || state.userPaused || !hlsInstance) return;
+                try {
+                  hlsInstance.startLoad();
+                } catch (e) {
+                  scheduleReconnect();
+                }
+              }, retryDelay);
+              return;
+            }
+
+            if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && hlsMediaRetryCount < 3) {
+              hlsMediaRetryCount += 1;
+              try {
+                hlsInstance.recoverMediaError();
+                return;
+              } catch (e) {
+                // Fall through to fallback/error
+              }
+            }
+
+            destroyHls();
+            if (canPlayNativeHls()) {
+              startNativePlayback(url, seq);
+            } else {
+              scheduleReconnect();
             }
           });
         } else {
-          audio.src = url;
-          audio.load();
-          const p = audio.play();
-          if (p && typeof p.catch === 'function') {
-            p.catch(function () {
-              if (state.playbackState === 'loading') handleStreamError();
-            });
-          }
+          startNativePlayback(url, seq);
         }
       }
 
       function handleStreamError() {
+        clearReconnectTimer();
         state.playbackState = 'error';
         stopElapsed();
+        setMediaPlaybackState('paused');
         renderPlayer();
         renderList();
         showToast('현재 이 방송국 서버가 응답하지 않아요. 다른 채널을 눌러보세요.', 'error');
       }
 
       function pausePlayback() {
+        clearReconnectTimer();
+        state.userPaused = true;
+        if (hlsInstance) {
+          try { hlsInstance.stopLoad(); } catch (e) {}
+        }
+        // src를 제거하지 않고 pause만 호출해야 잠금화면/알림창 미디어 세션이 유지됨
+        audio.pause();
+        state.playbackState = 'paused';
+        stopElapsed();
+        setMediaPlaybackState('paused');
+        renderPlayer();
+        renderList();
+      }
+
+      function stopPlayback() {
+        clearReconnectTimer();
+        playSessionSeq += 1;
+        state.userPaused = true;
         destroyHls();
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
         state.playbackState = 'paused';
         stopElapsed();
+        setMediaPlaybackState('none');
         renderPlayer();
         renderList();
+      }
+
+      function resumePlayback() {
+        if (!state.currentStation) {
+          const list = getFilteredList();
+          playStation(list.length ? list[0] : KOREAN_PRESETS[0], { forcePlay: true });
+          return;
+        }
+        if (state.playbackState === 'playing' && !audio.paused) return;
+
+        const wasError = state.playbackState === 'error';
+        state.userPaused = false;
+        state.playbackState = 'loading';
+        updateMediaSession(state.currentStation);
+        renderPlayer();
+        renderList();
+
+        const seq = playSessionSeq;
+        if (!wasError && hlsInstance) {
+          try {
+            hlsInstance.startLoad(-1);
+            const p = audio.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(function () {
+                if (seq !== playSessionSeq || state.userPaused) return;
+                playStation(state.currentStation, { forcePlay: true });
+              });
+            }
+            return;
+          } catch (e) {
+            // Fall back to fresh playStation
+          }
+        }
+
+        if (!wasError && audio.getAttribute('src') && !audio.error) {
+          const p = audio.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(function () {
+              if (seq !== playSessionSeq || state.userPaused) return;
+              playStation(state.currentStation, { forcePlay: true });
+            });
+          }
+          return;
+        }
+
+        playStation(state.currentStation, { forcePlay: true });
       }
 
       function togglePlayPause() {
         if (!state.currentStation) {
           const list = getFilteredList();
-          playStation(list.length ? list[0] : KOREAN_PRESETS[0]);
+          playStation(list.length ? list[0] : KOREAN_PRESETS[0], { forcePlay: true });
           return;
         }
         if (state.playbackState === 'playing' || state.playbackState === 'loading') {
           pausePlayback();
         } else {
-          playStation(state.currentStation);
+          resumePlayback();
         }
       }
 
@@ -941,35 +1219,104 @@
         const list = getFilteredList();
         if (!list.length) return;
         if (!state.currentStation) {
-          playStation(list[0]);
+          playStation(list[0], { forcePlay: true });
           return;
         }
         const idx = list.findIndex(function (s) { return s.id === state.currentStation.id; });
         const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
-        playStation(list[nextIdx]);
+        playStation(list[nextIdx], { forcePlay: true });
       }
 
       audio.addEventListener('playing', function () {
+        clearReconnectTimer();
+        streamReconnectAttempts = 0;
+        hlsNetworkRetryCount = 0;
+        hlsMediaRetryCount = 0;
+        state.userPaused = false;
         state.playbackState = 'playing';
         startElapsed();
+        updateMediaSession(state.currentStation);
+        setMediaPlaybackState('playing');
+        renderPlayer();
+        renderList();
+      });
+
+      audio.addEventListener('pause', function () {
+        if (state.userPaused || !state.currentStation) return;
+        if (state.playbackState === 'loading' || state.playbackState === 'error') return;
+        // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
+        state.playbackState = 'paused';
+        stopElapsed();
+        setMediaPlaybackState('paused');
         renderPlayer();
         renderList();
       });
 
       audio.addEventListener('waiting', function () {
-        if (state.currentStation && state.playbackState !== 'paused') {
+        if (state.currentStation && !state.userPaused && state.playbackState !== 'paused') {
           state.playbackState = 'loading';
           renderPlayer();
         }
       });
 
+      audio.addEventListener('ended', function () {
+        if (!state.userPaused && state.currentStation) {
+          scheduleReconnect(1500);
+        }
+      });
+
+      audio.addEventListener('stalled', function () {
+        if (state.userPaused || !state.currentStation) return;
+        const seq = playSessionSeq;
+        window.setTimeout(function () {
+          if (seq !== playSessionSeq || state.userPaused || !state.currentStation) return;
+          if (!audio.paused && audio.readyState < 3) {
+            if (hlsInstance) {
+              try { hlsInstance.startLoad(); } catch (e) { scheduleReconnect(1500); }
+            } else {
+              scheduleReconnect(1500);
+            }
+          }
+        }, 5000);
+      });
+
       audio.addEventListener('error', function () {
         if (!audio.getAttribute('src') && !hlsInstance) return;
-        handleStreamError();
+        if (state.userPaused) return;
+        if (state.playbackState === 'playing') {
+          scheduleReconnect(2000);
+        } else {
+          handleStreamError();
+        }
+      });
+
+      window.addEventListener('online', function () {
+        if (!state.userPaused && state.currentStation && (state.playbackState === 'error' || state.playbackState === 'loading' || audio.paused)) {
+          streamReconnectAttempts = 0;
+          playStation(state.currentStation, { forcePlay: true });
+        }
+      });
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') return;
+        if (state.playbackState === 'playing') {
+          syncElapsedDisplay();
+        }
+        if (state.sleepEndAt > 0) {
+          tickSleepTimer();
+        }
+        if (!state.currentStation) return;
+        if (!state.userPaused && state.playbackState === 'playing' && audio.paused) {
+          state.playbackState = 'paused';
+          stopElapsed();
+          setMediaPlaybackState('paused');
+          renderPlayer();
+          renderList();
+        }
       });
 
       // =========================================================================
-      // 8. Sleep Timer
+      // 8. Sleep Timer (Timestamp-based for background accuracy)
       // =========================================================================
       function clearSleep(notify) {
         if (state.sleepTimerId !== null) {
@@ -977,34 +1324,40 @@
           state.sleepTimerId = null;
         }
         state.sleepRemaining = 0;
+        state.sleepEndAt = 0;
         sleepTimerLabel.textContent = '타이머';
         btnSleepTimer.classList.remove('bg-tossBlueSoft', 'text-tossBlue');
         if (notify) showToast('취침 타이머를 껐어요', 'info');
       }
 
+      function tickSleepTimer() {
+        if (state.sleepEndAt <= 0) return;
+        const remaining = Math.max(0, Math.ceil((state.sleepEndAt - Date.now()) / 1000));
+        state.sleepRemaining = remaining;
+        if (remaining <= 5 && remaining > 0 && state.playbackState === 'playing' && !state.muted) {
+          audio.volume = Math.max(0, state.preFadeVolume * (remaining / 5));
+        }
+        if (remaining <= 0) {
+          clearSleep(false);
+          if (state.playbackState === 'playing' || state.playbackState === 'loading') stopPlayback();
+          state.volume = state.preFadeVolume;
+          applyVolume();
+          showToast('취침 타이머가 끝나 라디오를 껐어요', 'info');
+        } else {
+          sleepTimerLabel.textContent = formatTime(remaining);
+        }
+      }
+
       function startSleep(mins) {
         clearSleep(false);
         state.sleepRemaining = mins * 60;
+        state.sleepEndAt = Date.now() + mins * 60 * 1000;
         state.preFadeVolume = state.volume;
         sleepTimerLabel.textContent = formatTime(state.sleepRemaining);
         btnSleepTimer.classList.add('bg-tossBlueSoft', 'text-tossBlue');
         showToast(mins + '분 뒤에 자동으로 꺼드릴게요', 'info');
 
-        state.sleepTimerId = window.setInterval(function () {
-          state.sleepRemaining -= 1;
-          if (state.sleepRemaining <= 5 && state.sleepRemaining > 0 && state.playbackState === 'playing' && !state.muted) {
-            audio.volume = Math.max(0, state.preFadeVolume * (state.sleepRemaining / 5));
-          }
-          if (state.sleepRemaining <= 0) {
-            clearSleep(false);
-            if (state.playbackState === 'playing' || state.playbackState === 'loading') pausePlayback();
-            state.volume = state.preFadeVolume;
-            applyVolume();
-            showToast('취침 타이머가 끝나 라디오를 껐어요', 'info');
-          } else {
-            sleepTimerLabel.textContent = formatTime(state.sleepRemaining);
-          }
-        }, 1000);
+        state.sleepTimerId = window.setInterval(tickSleepTimer, 1000);
       }
 
       // =========================================================================
@@ -1235,9 +1588,14 @@
       document.querySelectorAll('.nav-tab').forEach(function (btn) {
         btn.addEventListener('click', function () {
           state.activeTab = btn.getAttribute('data-tab') || 'home';
+          saveLastTab(state.activeTab);
           renderTabs();
           renderList();
         });
+      });
+
+      window.addEventListener('pagehide', function () {
+        saveLastTab(state.activeTab);
       });
 
       // Category Chips
