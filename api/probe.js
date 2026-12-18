@@ -23,7 +23,51 @@ const TARGETS = {
   mbc_champ: { url: 'https://control.imbc.com/Schedule/Radio?sType=CHAMP', ref: 'https://mini.imbc.com/' },
   cbs_sched_radio: { url: 'https://www.cbs.co.kr/schedule/radio/ajax', ref: 'https://www.cbs.co.kr/radio' },
   cbs_sched_all: { url: 'https://www.cbs.co.kr/schedule/all/ajax', ref: 'https://www.cbs.co.kr/' },
-  cbs_onair_musicfm: { url: 'https://www.cbs.co.kr/onair/musicfm', ref: '', scan: true }
+  cbs_onair_musicfm: { url: 'https://www.cbs.co.kr/onair/musicfm', ref: '', scan: true },
+  mbc_sfm: { url: 'https://control.imbc.com/Schedule/Radio?sType=SFM', ref: 'https://mini.imbc.com/', summary: 'mbcTitles' },
+  mbc_fm: { url: 'https://control.imbc.com/Schedule/Radio?sType=FM', ref: 'https://mini.imbc.com/', summary: 'mbcTitles' },
+  mbc_am: { url: 'https://control.imbc.com/Schedule/Radio?sType=AM', ref: 'https://mini.imbc.com/', summary: 'mbcTitles' },
+  mbc_fm4u_titles: { url: 'https://control.imbc.com/Schedule/Radio?sType=FM4U', ref: 'https://mini.imbc.com/', summary: 'mbcTitles' },
+  mbc_miniunit_sum: { url: 'https://miniunit.imbc.com/Schedule?rtype=json', ref: 'https://mini.imbc.com/', summary: 'miniunit' },
+  sbs_radio_sum: { url: 'https://static.apis.sbs.co.kr/play-api/1.0/onair/channels?v_type=2&platform=pcweb&protocol=hls&ssl=Y&jwt-token=', ref: 'https://www.sbs.co.kr/', summary: 'sbs' },
+  cbs_radio_sum: { url: 'https://www.cbs.co.kr/schedule/radio/ajax', ref: 'https://www.cbs.co.kr/radio', summary: 'cbs' }
+};
+
+function kstNowHm() {
+  const d = new Date(Date.now() + 9 * 3600 * 1000);
+  return { hm: String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'), date: d.toISOString().slice(0, 10), day: '일월화수목금토'[d.getUTCDay()] };
+}
+
+const SUMMARIES = {
+  mbcTitles(json) {
+    const list = Array.isArray(json) ? json : [];
+    return { count: list.length, onAirNow: list.filter((p) => p.IsOnAirNow === 'Y').map((p) => p.Title), titles: list.slice(0, 40).map((p) => p.StartTime + ' ' + p.Title) };
+  },
+  miniunit(json) {
+    const now = kstNowHm();
+    const list = (json && Array.isArray(json.Programs)) ? json.Programs : [];
+    const channels = {};
+    list.forEach((p) => { channels[p.Channel] = (channels[p.Channel] || 0) + 1; });
+    const todays = list.filter((p) => p.LiveDays === now.day).map((p) => p.Channel + ' ' + p.StartTime + ' +' + p.RunningTime + ' ' + p.ProgramTitle);
+    return { now, keys: json ? Object.keys(json) : [], channels, todaysSample: Array.from(new Set(todays)).slice(0, 120) };
+  },
+  sbs(json) {
+    const list = (json && Array.isArray(json.list)) ? json.list : [];
+    return list.map((c) => [c.channelid, c.channelname, c.type, c.title, c.starttime + '-' + c.endtime].join(' | '));
+  },
+  cbs(json) {
+    const now = kstNowHm();
+    const out = { now, keys: json ? Object.keys(json) : [] };
+    Object.keys(json || {}).forEach((k) => {
+      const arr = Array.isArray(json[k]) ? json[k] : [];
+      const mediaIds = Array.from(new Set(arr.map((p) => p && p.media && p.media.id)));
+      const dates = Array.from(new Set(arr.map((p) => p && p.date)));
+      const current = arr.filter((p) => p && p.date === now.date && p.startTime <= now.hm && (p.endTime > now.hm || p.endTime < p.startTime))
+        .map((p) => [p.media && p.media.id, p.date, p.startTime, p.endTime, p.name, p.mc].join(' | '));
+      out[k] = { count: arr.length, mediaIds, dates, current };
+    });
+    return out;
+  }
 };
 
 function get(urlStr, ref, depth) {
@@ -41,7 +85,7 @@ function get(urlStr, ref, depth) {
       }
       const chunks = [];
       let total = 0;
-      res.on('data', (c) => { total += c.length; if (total <= 600000) chunks.push(c); });
+      res.on('data', (c) => { total += c.length; if (total <= 3000000) chunks.push(c); });
       res.on('end', () => resolve({ status, type: res.headers['content-type'] || '', finalUrl: parsed.href, body: Buffer.concat(chunks).toString('utf8') }));
       res.on('error', (e) => resolve({ error: String(e && e.message) }));
     });
@@ -92,6 +136,13 @@ module.exports = async function handler(req, res) {
         const js = await get(s, '');
         entry.scripts[s] = js.error ? js.error : scanUrls(js.body || '');
       }));
+    } else if (t.summary) {
+      try {
+        entry.summary = SUMMARIES[t.summary](JSON.parse(r.body.replace(/^\uFEFF/, '')));
+      } catch (e) {
+        entry.summaryError = String(e && e.message);
+        entry.head = r.body.slice(0, 800);
+      }
     } else {
       entry.head = r.body.slice(0, 3500);
     }
