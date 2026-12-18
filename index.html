@@ -689,6 +689,154 @@
         return saved;
       }
 
+      // =========================================================================
+      // 2-B. 크롬 설치 유도 + 즐겨찾기 옮기기
+      // 크롬에서 설치한 앱만 켜자마자 소리 재생(자동재생)이 허용되므로,
+      // 삼성 인터넷 등 다른 브라우저에서 "앱 설치"를 누르면 크롬으로 넘겨서 설치하게 함
+      // =========================================================================
+      function isAndroidDevice() {
+        return /Android/i.test(navigator.userAgent || '');
+      }
+
+      function isGoogleChrome() {
+        const uad = navigator.userAgentData;
+        if (uad && Array.isArray(uad.brands) && uad.brands.length) {
+          return uad.brands.some(function (b) { return b && b.brand === 'Google Chrome'; });
+        }
+        const ua = navigator.userAgent || '';
+        return /Chrome\/\d+/.test(ua) &&
+          !/SamsungBrowser|EdgA|OPR|Whale|YaBrowser|DuckDuckGo|; wv\)|KAKAOTALK|NAVER|DaumApps|Instagram|FBAN|FBAV|Line\//i.test(ua);
+      }
+
+      function isRunningAsInstalledApp() {
+        try {
+          return window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches ||
+            navigator.standalone === true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function sanitizeImportedStation(st) {
+        if (!st || typeof st.id !== 'string' || typeof st.url !== 'string') return null;
+        const id = st.id.trim().slice(0, 120);
+        const url = st.url.trim().slice(0, 1024);
+        if (!id || !url.startsWith('https://')) return null;
+        const badgeBg = String(st.badgeBg || '');
+        return {
+          id: id,
+          name: String(st.name || id).slice(0, 120),
+          subtitle: String(st.subtitle || '').slice(0, 200),
+          url: url,
+          streamKey: String(st.streamKey || '').replace(/[^a-z0-9-]/gi, '').slice(0, 40),
+          category: String(st.category || 'fm').replace(/[^a-z0-9-]/gi, '').slice(0, 30) || 'fm',
+          badge: String(st.badge || '').slice(0, 6),
+          // class 속성에 그대로 들어가므로 CSS 클래스 문자만 허용
+          badgeBg: /^[a-zA-Z0-9\-\s/]{0,80}$/.test(badgeBg) ? badgeBg : '',
+          tags: Array.isArray(st.tags) ? st.tags.slice(0, 4).map(function (t) { return String(t).slice(0, 30); }) : [],
+          bitrate: Math.max(0, Math.min(9999, Number(st.bitrate) || 0)),
+          codec: String(st.codec || '').slice(0, 12)
+        };
+      }
+
+      function encodeTransfer(obj) {
+        const json = JSON.stringify(obj);
+        const bytes = new TextEncoder().encode(json);
+        let bin = '';
+        bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function decodeTransfer(str) {
+        const b64 = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+        const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+        const bytes = Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
+        return JSON.parse(new TextDecoder().decode(bytes));
+      }
+
+      function buildChromeInstallIntentUrl() {
+        const target = new URL('/', window.location.origin);
+        target.searchParams.set('install', '1');
+        const favs = (state.favorites || []).map(sanitizeImportedStation).filter(Boolean);
+        const custom = (state.customStations || []).map(sanitizeImportedStation).filter(Boolean);
+        if (favs.length || custom.length) {
+          const payload = encodeTransfer({ v: 1, favs: favs, custom: custom });
+          if (payload.length < 60000) target.searchParams.set('transfer', payload);
+        }
+        return 'intent://' + target.host + target.pathname + target.search +
+          '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' +
+          encodeURIComponent('https://play.google.com/store/apps/details?id=com.android.chrome') + ';end';
+      }
+
+      function openInChromeForInstall() {
+        showToast('크롬에서 열게요. 크롬 화면에서 "설치"를 한 번 더 눌러 주세요.', 'info');
+        window.setTimeout(function () {
+          window.location.href = buildChromeInstallIntentUrl();
+        }, 400);
+      }
+
+      function readLaunchParams() {
+        let params;
+        try {
+          params = new URLSearchParams(window.location.search);
+        } catch (err) {
+          return { install: false, transfer: null };
+        }
+        const result = { install: params.get('install') === '1', transfer: null };
+        const raw = params.get('transfer');
+        if (raw) {
+          try {
+            const data = decodeTransfer(raw);
+            if (data && data.v === 1) {
+              result.transfer = {
+                favs: (Array.isArray(data.favs) ? data.favs : []).map(sanitizeImportedStation).filter(Boolean).slice(0, 200),
+                custom: (Array.isArray(data.custom) ? data.custom : []).map(sanitizeImportedStation).filter(Boolean).slice(0, 200)
+              };
+            }
+          } catch (err) {
+            result.transfer = null;
+          }
+        }
+        if (params.has('install') || params.has('transfer')) {
+          try { window.history.replaceState(null, '', window.location.pathname); } catch (err) {}
+        }
+        return result;
+      }
+
+      function mergeStations(current, incoming) {
+        const seen = new Set(current.map(function (s) { return s.id; }));
+        let added = 0;
+        incoming.forEach(function (s) {
+          if (!seen.has(s.id)) {
+            current.push(s);
+            seen.add(s.id);
+            added += 1;
+          }
+        });
+        return added;
+      }
+
+      function offerTransferImport(transfer) {
+        if (!transfer || (!transfer.favs.length && !transfer.custom.length)) return;
+        const newFavs = transfer.favs.filter(function (s) { return !isFav(s.id); });
+        const customIds = new Set(state.customStations.map(function (s) { return s.id; }));
+        const newCustom = transfer.custom.filter(function (s) { return !customIds.has(s.id); });
+        if (!newFavs.length && !newCustom.length) return;
+        const msg = '이전 브라우저의 즐겨찾기 ' + newFavs.length + '개' +
+          (newCustom.length ? '와 직접 추가한 채널 ' + newCustom.length + '개' : '') +
+          '를 가져올까요?';
+        if (!window.confirm(msg)) return;
+        mergeStations(state.favorites, newFavs);
+        mergeStations(state.customStations, newCustom);
+        saveStore(KEYS.FAVS, state.favorites);
+        saveStore(KEYS.CUSTOM, state.customStations);
+        updateFavBadge();
+        renderList();
+        refreshIcons();
+        showToast('즐겨찾기를 가져왔어요', 'info');
+      }
+
       function detectDynamicStreamKey(station) {
         if (!station) return '';
         if (station.streamKey) return station.streamKey;
@@ -2627,10 +2775,18 @@
             state.deferredInstallPrompt = null;
             pwaNativePromptBox.classList.add('hidden');
           });
+        } else if (isAndroidDevice() && !isGoogleChrome()) {
+          // 삼성 인터넷·웨일·카톡 브라우저 등 → 크롬으로 열어서 설치 (즐겨찾기도 함께 전달)
+          openInChromeForInstall();
         } else {
           openPwaModal();
         }
       });
+
+      // 이미 크롬 앱으로 설치되어 실행 중이면 설치 버튼은 필요 없음
+      if (isRunningAsInstalledApp() && isGoogleChrome()) {
+        btnPwaInstall.classList.add('hidden');
+      }
 
       btnTriggerInstall.addEventListener('click', function () {
         if (state.deferredInstallPrompt) {
@@ -2668,18 +2824,39 @@
         applyVolume();
         renderTabs();
 
+        const launch = readLaunchParams();
+
         // 앱을 실행하면 항상 바로 재생 (루틴의 "앱 열기"만으로 음악이 나오도록)
         // 마지막 채널 → 즐겨찾기 첫 채널 → 기본 첫 채널 순으로 선택
         const lastSaved = loadLastStation();
         const startStation = (lastSaved && lastSaved.station) ||
           (state.favorites.length ? state.favorites[0] : null) ||
           KOREAN_PRESETS[0];
-        renderPlayer();
-        renderList();
-        refreshIcons();
-        if (startStation) {
-          // 브라우저가 자동재생을 막으면 handleAutoplayBlocked가 "한 번 터치하면 재생" 안내로 대체
-          playStation(startStation, { forcePlay: true, fromAutoResume: true });
+
+        if (launch.install) {
+          // 다른 브라우저에서 "앱 설치"로 넘어온 경우: 재생 대신 설치 안내를 먼저 보여 줌
+          if (lastSaved && lastSaved.station) {
+            state.currentStation = lastSaved.station;
+            state.playbackState = 'paused';
+            state.userPaused = true;
+            updateMediaSession(lastSaved.station);
+          }
+          renderPlayer();
+          renderList();
+          refreshIcons();
+          openPwaModal();
+        } else {
+          renderPlayer();
+          renderList();
+          refreshIcons();
+          if (startStation) {
+            // 브라우저가 자동재생을 막으면 handleAutoplayBlocked가 "한 번 터치하면 재생" 안내로 대체
+            playStation(startStation, { forcePlay: true, fromAutoResume: true });
+          }
+        }
+
+        if (launch.transfer) {
+          window.setTimeout(function () { offerTransferImport(launch.transfer); }, 400);
         }
 
         loadKoreanDirectory(false);
