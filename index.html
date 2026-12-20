@@ -781,9 +781,14 @@
         try {
           params = new URLSearchParams(window.location.search);
         } catch (err) {
-          return { install: false, transfer: null };
+          return { install: false, transfer: null, play: false };
         }
-        const result = { install: params.get('install') === '1', transfer: null };
+        const result = {
+          install: params.get('install') === '1',
+          transfer: null,
+          // 앱 바로가기 "바로 재생"(/?play=1): 앱이 떠 있어도 새로 열리며 재생
+          play: params.get('play') === '1'
+        };
         const raw = params.get('transfer');
         if (raw) {
           try {
@@ -798,7 +803,7 @@
             result.transfer = null;
           }
         }
-        if (params.has('install') || params.has('transfer')) {
+        if (params.has('install') || params.has('transfer') || params.has('play')) {
           try { window.history.replaceState(null, '', window.location.pathname); } catch (err) {}
         }
         return result;
@@ -2089,6 +2094,10 @@
         }
       }
 
+      // 멈춘 시각: 이보다 오래 멈췄다가 재생하면 스트림을 새로 연결
+      const STALE_RESUME_MS = 60000;
+      let pausedAt = 0;
+
       function playStation(station, opts) {
         if (!station || !station.url) return;
         const options = opts || {};
@@ -2163,6 +2172,7 @@
         clearReconnectTimer();
         stopNowPlayingWatcher(false);
         state.userPaused = true;
+        pausedAt = Date.now();
         if (state.currentStation) saveLastStation(state.currentStation, false);
         if (hlsInstance) {
           try { hlsInstance.stopLoad(); } catch (e) {}
@@ -2202,6 +2212,13 @@
           return;
         }
         if (state.playbackState === 'playing' && !audio.paused) return;
+
+        // 오래 멈춰 있었다면(블루투스 해제 후 차량 재연결 등) 버퍼·스트림 주소가 낡았으므로
+        // 이어 붙이지 말고 새로 연결 (라이브 방송이라 이어 들을 위치도 의미 없음)
+        if (pausedAt && Date.now() - pausedAt > STALE_RESUME_MS) {
+          playStation(state.currentStation, { forcePlay: true });
+          return;
+        }
 
         const wasError = state.playbackState === 'error';
         state.userPaused = false;
@@ -2270,6 +2287,7 @@
       }
 
       audio.addEventListener('playing', function () {
+        pausedAt = 0;
         clearPendingAutoResume();
         clearReconnectTimer();
         streamReconnectAttempts = 0;
@@ -2289,6 +2307,7 @@
       audio.addEventListener('pause', function () {
         if (state.userPaused || !state.currentStation) return;
         if (state.playbackState === 'loading' || state.playbackState === 'error') return;
+        pausedAt = Date.now();
         // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
         stopNowPlayingWatcher(false);
         state.playbackState = 'paused';

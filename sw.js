@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wavefree-kr-pwa-v9';
+const CACHE_NAME = 'wavefree-kr-pwa-v10';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -41,6 +41,22 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('.mp3') ||
     url.pathname.endsWith('.aac')
   ) {
+    return;
+  }
+
+  // Manifest: network-first so Chrome sees changes (e.g. new app shortcuts) when it checks for a WebAPK update
+  if (url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/manifest.webmanifest', copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/manifest.webmanifest'))
+    );
     return;
   }
 

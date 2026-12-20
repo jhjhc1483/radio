@@ -10,7 +10,10 @@
   "orientation": "portrait",
   "background_color": "#F2F4F6",
   "theme_color": "#3182F6",
-  "categories": ["music", "entertainment"],
+  "categories": [
+    "music",
+    "entertainment"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -29,6 +32,21 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "바로 재생",
+      "short_name": "바로 재생",
+      "description": "마지막으로 듣던 채널을 바로 재생해요",
+      "url": "/?play=1",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
