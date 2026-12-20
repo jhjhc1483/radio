@@ -1399,8 +1399,9 @@
             artwork: artworks
           });
           navigator.mediaSession.setActionHandler('play', function () { resumePlayback(); });
-          navigator.mediaSession.setActionHandler('pause', function () { pausePlayback(); });
-          navigator.mediaSession.setActionHandler('stop', function () { stopPlayback(); });
+          // 알림창·잠금화면·블루투스(차량 연결 해제 포함)에서 온 정지는 '외부 정지'로 기록
+          navigator.mediaSession.setActionHandler('pause', function () { pausePlayback('external'); });
+          navigator.mediaSession.setActionHandler('stop', function () { stopPlayback('external'); });
           navigator.mediaSession.setActionHandler('previoustrack', function () { playAdjacent(-1); });
           navigator.mediaSession.setActionHandler('nexttrack', function () { playAdjacent(1); });
           try { navigator.mediaSession.setActionHandler('seekbackward', null); } catch (e) {}
@@ -2097,6 +2098,8 @@
       // 멈춘 시각: 이보다 오래 멈췄다가 재생하면 스트림을 새로 연결
       const STALE_RESUME_MS = 60000;
       let pausedAt = 0;
+      // 마지막으로 멈춘 이유: 'user'(앱 안의 버튼·취침 타이머) / 'external'(블루투스 해제·알림창·OS)
+      let lastStopSource = 'none';
 
       function playStation(station, opts) {
         if (!station || !station.url) return;
@@ -2167,12 +2170,13 @@
         showToast('현재 이 방송국 서버가 응답하지 않아요. 다른 채널을 눌러보세요.', 'error');
       }
 
-      function pausePlayback() {
+      function pausePlayback(source) {
         clearPendingAutoResume();
         clearReconnectTimer();
         stopNowPlayingWatcher(false);
         state.userPaused = true;
         pausedAt = Date.now();
+        lastStopSource = source === 'external' ? 'external' : 'user';
         if (state.currentStation) saveLastStation(state.currentStation, false);
         if (hlsInstance) {
           try { hlsInstance.stopLoad(); } catch (e) {}
@@ -2186,12 +2190,14 @@
         renderList();
       }
 
-      function stopPlayback() {
+      function stopPlayback(source) {
         clearPendingAutoResume();
         clearReconnectTimer();
         stopNowPlayingWatcher(true);
         playSessionSeq += 1;
         state.userPaused = true;
+        pausedAt = Date.now();
+        lastStopSource = source === 'external' ? 'external' : 'user';
         if (state.currentStation) saveLastStation(state.currentStation, false);
         destroyHls();
         audio.pause();
@@ -2288,6 +2294,7 @@
 
       audio.addEventListener('playing', function () {
         pausedAt = 0;
+        lastStopSource = 'none';
         clearPendingAutoResume();
         clearReconnectTimer();
         streamReconnectAttempts = 0;
@@ -2308,6 +2315,7 @@
         if (state.userPaused || !state.currentStation) return;
         if (state.playbackState === 'loading' || state.playbackState === 'error') return;
         pausedAt = Date.now();
+        lastStopSource = 'external';
         // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
         stopNowPlayingWatcher(false);
         state.playbackState = 'paused';
@@ -2362,8 +2370,39 @@
         }
       });
 
+      // =========================================================================
+      // 7-C. 앱으로 돌아오면 자동 재생
+      // 루틴 "앱 열기"는 앱이 뒤에 살아 있으면 화면만 앞으로 가져오므로(새로 시작 안 함)
+      // 차량 블루투스가 끊겨 멈춘 뒤 다시 연결돼 앱이 앞으로 나오면 여기서 재생을 이어 줌
+      // =========================================================================
+      const RETURN_RESUME_AFTER_MS = 5 * 60000;
+      let hiddenAt = 0;
+
+      function maybeResumeOnReturn(hiddenFor) {
+        if (state.playbackState === 'playing' || state.playbackState === 'loading') return;
+        // 다른 브라우저에서 넘어온 설치 안내 중에는 재생하지 않음
+        if (!modalPwa.classList.contains('hidden')) return;
+        // 블루투스 해제·알림창·OS로 멈췄거나 연결 오류였으면 바로 이어 재생,
+        // 앱 안에서 직접 멈췄다면 5분 넘게 다른 화면에 있다 돌아왔을 때만 재생
+        const stoppedFromOutside = lastStopSource === 'external' || state.playbackState === 'error';
+        if (!stoppedFromOutside && hiddenFor < RETURN_RESUME_AFTER_MS) return;
+        const lastSaved = loadLastStation();
+        const st = state.currentStation ||
+          (lastSaved && lastSaved.station) ||
+          (state.favorites.length ? state.favorites[0] : null) ||
+          KOREAN_PRESETS[0];
+        if (!st) return;
+        streamReconnectAttempts = 0;
+        playStation(st, { forcePlay: true, fromAutoResume: true });
+      }
+
       document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState !== 'visible') return;
+        if (document.visibilityState !== 'visible') {
+          hiddenAt = Date.now();
+          return;
+        }
+        const hiddenFor = hiddenAt ? Date.now() - hiddenAt : 0;
+        hiddenAt = 0;
         if (state.playbackState === 'playing') {
           syncElapsedDisplay();
           if (state.currentStation && !audio.paused && !listenMoeWs) {
@@ -2375,13 +2414,16 @@
         }
         if (!state.currentStation) return;
         if (!state.userPaused && state.playbackState === 'playing' && audio.paused) {
+          // 뒤에 있는 동안 OS가 소리 없이 멈춘 경우
           stopNowPlayingWatcher(false);
           state.playbackState = 'paused';
           stopElapsed();
           setMediaPlaybackState('paused');
           renderPlayer();
           renderList();
+          lastStopSource = 'external';
         }
+        maybeResumeOnReturn(hiddenFor);
       });
 
       // =========================================================================
