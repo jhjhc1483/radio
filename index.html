@@ -626,7 +626,8 @@
         CUSTOM: 'wavefree_kr_custom_v2',
         VOL: 'wavefree_kr_vol_v2',
         LAST_TAB: 'wavefree_kr_last_tab_v2',
-        LAST_STATION: 'wavefree_kr_last_station_v2'
+        LAST_STATION: 'wavefree_kr_last_station_v2',
+        PLAY_SHORTCUT_AT: 'wavefree_kr_play_shortcut_at_v1'
       };
 
       const PERSISTED_TABS = ['home', 'kpop', 'favorites'];
@@ -2099,6 +2100,7 @@
       const STALE_RESUME_MS = 60000;
       let pausedAt = 0;
       // 마지막으로 멈춘 이유: 'user'(앱 안의 버튼·취침 타이머) / 'external'(블루투스 해제·알림창·OS)
+      //                     / 'expired'(화면이 꺼진 채 실행됐다가 너무 늦게 화면이 켜져 재생을 취소함)
       let lastStopSource = 'none';
 
       function playStation(station, opts) {
@@ -2295,6 +2297,7 @@
       audio.addEventListener('playing', function () {
         pausedAt = 0;
         lastStopSource = 'none';
+        hiddenLaunchAt = 0;
         clearPendingAutoResume();
         clearReconnectTimer();
         streamReconnectAttempts = 0;
@@ -2378,8 +2381,33 @@
       const RETURN_RESUME_AFTER_MS = 5 * 60000;
       let hiddenAt = 0;
 
+      // 화면이 꺼진 채 실행되면(주머니 속에서 차량 블루투스 연결) Chrome이 소리를 미뤄 뒀다가
+      // 화면이 켜지는 순간 재생함 → 하차 후 폰을 켤 때 소리가 나지 않도록, 실행 직후에 켠 경우만 재생
+      const HIDDEN_LAUNCH_PLAY_WINDOW_MS = 3 * 60000;
+      let hiddenLaunchAt = 0;
+
+      // true면 밀린 재생을 취소했으니 이번 화면 켜짐에는 자동 재생하지 않음
+      function cancelExpiredHiddenLaunch() {
+        if (!hiddenLaunchAt) return false;
+        const expired = Date.now() - hiddenLaunchAt > HIDDEN_LAUNCH_PLAY_WINDOW_MS;
+        hiddenLaunchAt = 0;
+        if (!expired) return false;
+        stopPlayback();
+        lastStopSource = 'expired';
+        return true;
+      }
+
+      // 루틴이 "바로 재생" 바로가기를 쓰면 연결될 때마다 앱이 새로 열리며 재생되므로,
+      // 화면 복귀만으로 재생할 필요가 없음 (잠금 해제와 구분할 수 없어 오작동의 원인)
+      const PLAY_SHORTCUT_VALID_MS = 30 * 24 * 60 * 60000;
+      function usesPlayShortcut() {
+        const at = Number(loadStore(KEYS.PLAY_SHORTCUT_AT, 0)) || 0;
+        return at > 0 && Date.now() - at < PLAY_SHORTCUT_VALID_MS;
+      }
+
       function maybeResumeOnReturn(hiddenFor) {
         if (state.playbackState === 'playing' || state.playbackState === 'loading') return;
+        if (lastStopSource === 'expired' || usesPlayShortcut()) return;
         // 다른 브라우저에서 넘어온 설치 안내 중에는 재생하지 않음
         if (!modalPwa.classList.contains('hidden')) return;
         // 블루투스 해제·알림창·OS로 멈췄거나 연결 오류였으면 바로 이어 재생,
@@ -2403,6 +2431,7 @@
         }
         const hiddenFor = hiddenAt ? Date.now() - hiddenAt : 0;
         hiddenAt = 0;
+        if (cancelExpiredHiddenLaunch()) return;
         if (state.playbackState === 'playing') {
           syncElapsedDisplay();
           if (state.currentStation && !audio.paused && !listenMoeWs) {
@@ -3022,7 +3051,9 @@
           renderPlayer();
           renderList();
           refreshIcons();
+          if (launch.play) saveStore(KEYS.PLAY_SHORTCUT_AT, Date.now());
           if (startStation) {
+            if (document.visibilityState !== 'visible') hiddenLaunchAt = Date.now();
             // 브라우저가 자동재생을 막으면 handleAutoplayBlocked가 "한 번 터치하면 재생" 안내로 대체
             playStation(startStation, { forcePlay: true, fromAutoResume: true });
           }
