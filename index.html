@@ -551,6 +551,66 @@
           codec: 'MP3'
         },
         {
+          id: 'kr-bigb-kpop',
+          name: 'Big B Radio K-POP',
+          subtitle: '아이돌 · 발라드 · K-POP 스트리밍',
+          url: 'https://antares.dribbcast.com/proxy/kpop?mp=/s',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['최신가요', 'K-POP'],
+          bitrate: 192,
+          codec: 'MP3'
+        },
+        {
+          id: 'kr-hitfm-kpop',
+          name: 'HIT FM K-POP Hits',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://radio3.dixi.md/listen/kpop_hits/kpop_hits.aac',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'AAC'
+        },
+        {
+          id: 'kr-m40-kpop',
+          name: 'M40 K-POP',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://live.m40radio.fr/listen/m40-k-pop/m40-k-pop-128.mp3',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'AAC'
+        },
+        {
+          id: 'kr-world-kpop',
+          name: 'World Music Radio K-POP',
+          subtitle: 'K-POP 스트리밍',
+          url: 'https://streaming.exclusive.radio/er/kpop/icecast.audio',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['최신가요', 'K-POP'],
+          bitrate: 128,
+          codec: 'MP3'
+        },
+        {
+          id: 'kr-bts-only',
+          name: 'Exclusively BTS',
+          subtitle: '방탄소년단(BTS) 노래만 나오는 채널',
+          url: 'https://streaming.exclusive.radio/er/bts/icecast.audio',
+          category: 'kpop',
+          badge: 'BTS',
+          badgeBg: 'bg-violet-50 text-violet-600',
+          tags: ['BTS', 'K-POP'],
+          bitrate: 128,
+          codec: 'MP3'
+        },
+        {
           id: 'kr-cbs-music',
           name: 'CBS 음악FM 93.9',
           subtitle: '가요 · 올드팝 · 감성 음악 전문 FM',
@@ -1058,6 +1118,8 @@
         const n = String(name || '').toLowerCase();
         const u = String(url || '').toLowerCase();
         if (u.includes('listen.moe/kpop')) return true;
+        if (u.includes('dribbcast.com/proxy/kpop') || u.includes('dixi.md/listen/kpop_hits')) return true;
+        if (u.includes('m40radio.fr/listen/m40-k-pop') || /exclusive\.radio\/er\/(kpop|bts)\//.test(u)) return true;
         if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
         if (/cbs\s*표준\s*fm/.test(n) || u.includes('cbs981')) return true;
         if (/cbs\s*joy4u/.test(n) || u.includes('cbscmc')) return true;
