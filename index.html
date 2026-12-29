@@ -1383,10 +1383,12 @@
             { src: getAbsoluteAssetUrl('/icons/icon-512.png'), sizes: '512x512', type: 'image/png' }
           );
 
-          const msTitle = np && np.display
+          const msTitle = np && np.display && state.playbackState !== 'error'
             ? (np.artist && np.title ? np.title : np.display)
             : station.name;
-          const msArtist = np && np.display
+          const msArtist = state.playbackState === 'error'
+            ? '연결 오류 · 다른 채널로 넘겨 주세요'
+            : np && np.display
             ? (np.artist ? np.artist + ' · ' + station.name : station.name)
             : (getOnAirProgram(station) ? getOnAirProgram(station).title : (station.subtitle || '한국 라디오'));
           const msAlbum = np && np.display
@@ -1859,6 +1861,7 @@
       }
 
       function handleAutoplayBlocked(station, fromAutoResume) {
+        releaseMediaSessionHold();
         state.playbackState = 'paused';
         setMediaPlaybackState('paused');
         renderPlayer();
@@ -1974,6 +1977,7 @@
         const stationToRetry = state.currentStation;
         const seq = playSessionSeq;
         state.playbackState = 'loading';
+        holdMediaSession();
         renderPlayer();
 
         reconnectTimerId = window.setTimeout(function () {
@@ -2103,6 +2107,83 @@
       //                     / 'expired'(화면이 꺼진 채 실행됐다가 너무 늦게 화면이 켜져 재생을 취소함)
       let lastStopSource = 'none';
 
+      // 차량·알림창 버튼 유지용 무음 재생 (안드로이드)
+      // Chrome은 재생/일시정지 중인 소리가 하나도 없으면 미디어 세션을 끊으므로, 응답 없는 채널에서는
+      // 이전/다음 버튼이 앱에 전달되지 않음 → 연결 중·연결 실패 동안 무음을 재생해 세션을 붙잡아 둠
+      const SESSION_HOLD_MAX_MS = 10 * 60000;
+      let sessionHolder = null;
+      let sessionHolderUrl = '';
+      let sessionHoldTimerId = null;
+
+      function buildSilentWavUrl() {
+        // 5초 이하 소리는 Chrome이 미디어 세션으로 취급하지 않으므로 10초 길이로 만듦
+        const rate = 8000;
+        const size = rate * 10;
+        const view = new DataView(new ArrayBuffer(44 + size));
+        const text = function (offset, str) {
+          for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+        };
+        text(0, 'RIFF');
+        view.setUint32(4, 36 + size, true);
+        text(8, 'WAVEfmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); // PCM
+        view.setUint16(22, 1, true); // mono
+        view.setUint32(24, rate, true);
+        view.setUint32(28, rate, true);
+        view.setUint16(32, 1, true);
+        view.setUint16(34, 8, true); // 8-bit
+        text(36, 'data');
+        view.setUint32(40, size, true);
+        new Uint8Array(view.buffer, 44).fill(128); // 8-bit PCM의 무음
+        return URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }));
+      }
+
+      function setLivePositionState(isLive) {
+        if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+        try {
+          // 무음 파일의 10초 길이가 알림창 진행 막대로 보이지 않도록 라이브로 표시
+          if (isLive) navigator.mediaSession.setPositionState({ duration: Infinity, position: 0, playbackRate: 1 });
+          else navigator.mediaSession.setPositionState();
+        } catch (err) {
+          // Ignore unsupported browser
+        }
+      }
+
+      function holdMediaSession() {
+        if (!isAndroidDevice()) return;
+        if (!sessionHolder) {
+          sessionHolder = new Audio();
+          sessionHolder.loop = true;
+          sessionHolderUrl = buildSilentWavUrl();
+        }
+        if (!sessionHolder.getAttribute('src')) sessionHolder.src = sessionHolderUrl;
+        if (sessionHoldTimerId) window.clearTimeout(sessionHoldTimerId);
+        // 응답 없는 채널에 계속 머물러도 배터리를 쓰지 않도록 일정 시간 뒤 일시정지 (세션은 유지됨)
+        sessionHoldTimerId = window.setTimeout(pauseMediaSessionHold, SESSION_HOLD_MAX_MS);
+        setLivePositionState(true);
+        if (sessionHolder.paused) {
+          const p = sessionHolder.play();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        }
+      }
+
+      // 일시정지: 버튼은 계속 받을 수 있도록 src는 남겨 둠
+      function pauseMediaSessionHold() {
+        if (sessionHoldTimerId) window.clearTimeout(sessionHoldTimerId);
+        sessionHoldTimerId = null;
+        if (sessionHolder && !sessionHolder.paused) sessionHolder.pause();
+      }
+
+      // 실제 방송이 나오거나 완전히 정지하면 무음 재생을 치움
+      function releaseMediaSessionHold() {
+        pauseMediaSessionHold();
+        if (!sessionHolder || !sessionHolder.getAttribute('src')) return;
+        sessionHolder.removeAttribute('src');
+        sessionHolder.load();
+        setLivePositionState(false);
+      }
+
       function playStation(station, opts) {
         if (!station || !station.url) return;
         const options = opts || {};
@@ -2134,6 +2215,7 @@
         renderPlayer();
         renderList();
 
+        holdMediaSession();
         destroyHls();
         audio.pause();
         audio.removeAttribute('src');
@@ -2166,6 +2248,8 @@
         stopNowPlayingWatcher(false);
         state.playbackState = 'error';
         stopElapsed();
+        holdMediaSession();
+        updateMediaSession(state.currentStation);
         setMediaPlaybackState('paused');
         renderPlayer();
         renderList();
@@ -2185,6 +2269,7 @@
         }
         // src를 제거하지 않고 pause만 호출해야 잠금화면/알림창 미디어 세션이 유지됨
         audio.pause();
+        pauseMediaSessionHold();
         state.playbackState = 'paused';
         stopElapsed();
         setMediaPlaybackState('paused');
@@ -2205,6 +2290,7 @@
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
+        releaseMediaSessionHold();
         activeResolvedUrl = '';
         state.playbackState = 'paused';
         stopElapsed();
@@ -2235,6 +2321,7 @@
         renderPlayer();
         renderList();
 
+        holdMediaSession();
         const seq = playSessionSeq;
         if (!wasError && hlsInstance) {
           try {
@@ -2298,6 +2385,7 @@
         pausedAt = 0;
         lastStopSource = 'none';
         hiddenLaunchAt = 0;
+        releaseMediaSessionHold();
         clearPendingAutoResume();
         clearReconnectTimer();
         streamReconnectAttempts = 0;
