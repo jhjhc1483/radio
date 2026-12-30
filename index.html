@@ -587,6 +587,18 @@
           codec: 'MP3'
         },
         {
+          id: 'kr-0n-kpop',
+          name: '0N Radio K-POP',
+          subtitle: '아이돌 최신곡 · K-POP 스트리밍',
+          url: 'https://0n-kpop.radionetz.de/0n-kpop.mp3',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['최신가요', 'K-POP'],
+          bitrate: 128,
+          codec: 'MP3'
+        },
+        {
           id: 'kr-bts-only',
           name: 'Exclusively BTS',
           subtitle: '방탄소년단(BTS) 노래만 나오는 채널',
@@ -1106,7 +1118,7 @@
         const n = String(name || '').toLowerCase();
         const u = String(url || '').toLowerCase();
         if (u.includes('listen.moe/kpop')) return true;
-        if (u.includes('dribbcast.com/proxy/kpop')) return true;
+        if (u.includes('dribbcast.com/proxy/kpop') || u.includes('0n-kpop.radionetz.de')) return true;
         // HIT FM: 노래 중간에 방송국 워터마크 음성이 들어가 목록에서 제외
         if (u.includes('dixi.md/listen/kpop_hits')) return true;
         if (u.includes('m40radio.fr/listen/m40-k-pop') || /exclusive\.radio\/er\/(kpop|bts)\//.test(u)) return true;
