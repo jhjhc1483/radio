@@ -563,18 +563,6 @@
           codec: 'MP3'
         },
         {
-          id: 'kr-hitfm-kpop',
-          name: 'HIT FM K-POP Hits',
-          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
-          url: 'https://radio3.dixi.md/listen/kpop_hits/kpop_hits.aac',
-          category: 'kpop',
-          badge: '가요',
-          badgeBg: 'bg-blue-50 text-tossBlue',
-          tags: ['아이돌', 'K-POP'],
-          bitrate: 128,
-          codec: 'AAC'
-        },
-        {
           id: 'kr-m40-kpop',
           name: 'M40 K-POP',
           subtitle: '아이돌 히트곡 · K-POP 스트리밍',
@@ -1118,7 +1106,9 @@
         const n = String(name || '').toLowerCase();
         const u = String(url || '').toLowerCase();
         if (u.includes('listen.moe/kpop')) return true;
-        if (u.includes('dribbcast.com/proxy/kpop') || u.includes('dixi.md/listen/kpop_hits')) return true;
+        if (u.includes('dribbcast.com/proxy/kpop')) return true;
+        // HIT FM: 노래 중간에 방송국 워터마크 음성이 들어가 목록에서 제외
+        if (u.includes('dixi.md/listen/kpop_hits')) return true;
         if (u.includes('m40radio.fr/listen/m40-k-pop') || /exclusive\.radio\/er\/(kpop|bts)\//.test(u)) return true;
         if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
         if (/cbs\s*표준\s*fm/.test(n) || u.includes('cbs981')) return true;
