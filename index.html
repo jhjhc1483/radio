@@ -671,18 +671,6 @@
           codec: 'MP3'
         },
         {
-          id: 'kr-bts-only',
-          name: 'Exclusively BTS',
-          subtitle: '방탄소년단(BTS) 노래만 나오는 채널',
-          url: 'https://streaming.exclusive.radio/er/bts/icecast.audio',
-          category: 'kpop',
-          badge: 'BTS',
-          badgeBg: 'bg-violet-50 text-violet-600',
-          tags: ['BTS', 'K-POP'],
-          bitrate: 128,
-          codec: 'MP3'
-        },
-        {
           id: 'kr-cbs-music',
           name: 'CBS 음악FM 93.9',
           subtitle: '가요 · 올드팝 · 감성 음악 전문 FM',
@@ -1194,7 +1182,9 @@
         // HIT FM: 노래 중간에 방송국 워터마크 음성이 들어가 목록에서 제외
         if (u.includes('dixi.md/listen/kpop_hits')) return true;
         if (/4uradios\.com\/4ukpop|sharp-stream\.com\/rp36|radios-audio\/100kpop|global\.audio\/citykpop|tvstitch\.com\/k-pop|radio\.co\/s078df1838/.test(u)) return true;
-        if (u.includes('m40radio.fr/listen/m40-k-pop') || /exclusive\.radio\/er\/(kpop|bts)\//.test(u)) return true;
+        if (u.includes('m40radio.fr/listen/m40-k-pop') || u.includes('exclusive.radio/er/kpop/')) return true;
+        // Exclusively BTS: 곡 사이에 음성 광고가 나와 목록에서 제외
+        if (u.includes('exclusive.radio/er/bts/')) return true;
         if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
         if (/cbs\s*표준\s*fm/.test(n) || u.includes('cbs981')) return true;
         if (/cbs\s*joy4u/.test(n) || u.includes('cbscmc')) return true;
