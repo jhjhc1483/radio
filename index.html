@@ -599,6 +599,78 @@
           codec: 'MP3'
         },
         {
+          id: 'kr-4u-kpop',
+          name: '4U Radio K-POP',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://live.4uradios.com/4ukpop.mp3',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'MP3'
+        },
+        {
+          id: 'kr-voice-kpop',
+          name: 'The Voice K-POP',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://live-bauerdk.sharp-stream.com/RP36_premium_96.aac',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 96,
+          codec: 'AAC+'
+        },
+        {
+          id: 'kr-100fm-kpop',
+          name: '100FM K-POP',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://gb25.streamgates.net/radios-audio/100kpop/icecast.audio',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'AAC'
+        },
+        {
+          id: 'kr-city-kpop',
+          name: 'City K-POP',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://play.global.audio/citykpophi.aac',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'AAC'
+        },
+        {
+          id: 'kr-lux-kpop',
+          name: 'K-POP 24',
+          subtitle: '아이돌 히트곡 · K-POP 스트리밍',
+          url: 'https://lux.radio.tvstitch.com/k-pop-sd',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 128,
+          codec: 'AAC'
+        },
+        {
+          id: 'kr-remix-kpop',
+          name: 'Kpop Radio 리믹스',
+          subtitle: 'K-POP 리믹스 · 댄스 스트리밍',
+          url: 'https://s5.radio.co/s078df1838/listen',
+          category: 'kpop',
+          badge: '가요',
+          badgeBg: 'bg-blue-50 text-tossBlue',
+          tags: ['아이돌', 'K-POP'],
+          bitrate: 192,
+          codec: 'MP3'
+        },
+        {
           id: 'kr-bts-only',
           name: 'Exclusively BTS',
           subtitle: '방탄소년단(BTS) 노래만 나오는 채널',
@@ -1121,6 +1193,7 @@
         if (u.includes('dribbcast.com/proxy/kpop') || u.includes('0n-kpop.radionetz.de')) return true;
         // HIT FM: 노래 중간에 방송국 워터마크 음성이 들어가 목록에서 제외
         if (u.includes('dixi.md/listen/kpop_hits')) return true;
+        if (/4uradios\.com\/4ukpop|sharp-stream\.com\/rp36|radios-audio\/100kpop|global\.audio\/citykpop|tvstitch\.com\/k-pop|radio\.co\/s078df1838/.test(u)) return true;
         if (u.includes('m40radio.fr/listen/m40-k-pop') || /exclusive\.radio\/er\/(kpop|bts)\//.test(u)) return true;
         if (/cbs\s*(음악|music)\s*fm|cbs\s*파워라디오/.test(n) || u.includes('cbs939')) return true;
         if (/cbs\s*표준\s*fm/.test(n) || u.includes('cbs981')) return true;
