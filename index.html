@@ -1049,6 +1049,7 @@
       let reconnectTimerId = null;
       let streamReconnectAttempts = 0;
       let playSessionSeq = 0;
+      let playedSeq = -1; // 실제로 소리가 나온 적 있는 연결
       let nowPlayingTimerId = null;
       let nowPlayingAbort = null;
       let listenMoeWs = null;
@@ -2085,13 +2086,23 @@
               handleAutoplayBlocked(state.currentStation, fromAutoResume);
               return;
             }
-            if (state.playbackState === 'loading') handleStreamError();
+            if (state.playbackState === 'loading') retryOrFail();
           });
         }
       }
 
+      // 듣던 방송이 끊겼거나 다시 연결하는 중이면 한 번 실패했다고 포기하지 않고 재시도
+      function retryOrFail() {
+        if (reconnectTimerId !== null) return;
+        if (streamReconnectAttempts > 0 || playedSeq === playSessionSeq) {
+          scheduleReconnect();
+        } else {
+          handleStreamError();
+        }
+      }
+
       function scheduleReconnect(reasonDelayMs) {
-        if (state.userPaused || !state.currentStation) return;
+        if (state.userPaused || !state.currentStation || mustWaitForSystem()) return;
         if (streamReconnectAttempts >= 5) {
           handleStreamError();
           return;
@@ -2117,7 +2128,7 @@
       }
 
       function startResolvedStream(station, url, seq, fromAutoResume) {
-        if (seq !== playSessionSeq || state.userPaused) return;
+        if (seq !== playSessionSeq || state.userPaused || mustWaitForSystem()) return;
         url = normalizeLegacyStreamUrl(url);
         activeResolvedUrl = url;
         const isHls = url.toLowerCase().includes('.m3u8');
@@ -2162,7 +2173,7 @@
             if (parsed) setNowPlaying(parsed);
           });
           hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
-            if (seq !== playSessionSeq || state.userPaused) return;
+            if (seq !== playSessionSeq || state.userPaused || mustWaitForSystem()) return;
             const p = audio.play();
             if (p && typeof p.catch === 'function') {
               p.catch(function (err) {
@@ -2178,6 +2189,7 @@
           });
           hlsInstance.on(window.Hls.Events.ERROR, function (_, data) {
             if (seq !== playSessionSeq || state.userPaused || !data || !data.fatal) return;
+            if (mustWaitForSystem()) return;
 
             // 동적 토큰 스트림에서 403/401 등으로 만료 시 캐시 비우고 새 토큰 재발급
             const dynKey = detectDynamicStreamKey(station);
@@ -2195,7 +2207,7 @@
               renderPlayer();
               const retryDelay = Math.min(8000, 1200 * hlsNetworkRetryCount);
               window.setTimeout(function () {
-                if (seq !== playSessionSeq || state.userPaused || !hlsInstance) return;
+                if (seq !== playSessionSeq || state.userPaused || !hlsInstance || mustWaitForSystem()) return;
                 try {
                   hlsInstance.startLoad();
                 } catch (e) {
@@ -2241,6 +2253,7 @@
       let sessionHolder = null;
       let sessionHolderUrl = '';
       let sessionHoldTimerId = null;
+      let sessionHolderWanted = false; // 앱이 무음 재생을 켜 둔 상태 (이때 멈추면 OS가 멈춘 것)
 
       function buildSilentWavUrl() {
         // 5초 이하 소리는 Chrome이 미디어 세션으로 취급하지 않으므로 10초 길이로 만듦
@@ -2283,7 +2296,12 @@
           sessionHolder = new Audio();
           sessionHolder.loop = true;
           sessionHolderUrl = buildSilentWavUrl();
+          sessionHolder.addEventListener('pause', function () {
+            if (sessionHolderWanted && sessionHolder.paused) onSystemPause();
+          });
+          sessionHolder.addEventListener('play', onSystemResume);
         }
+        sessionHolderWanted = true;
         if (!sessionHolder.getAttribute('src')) sessionHolder.src = sessionHolderUrl;
         if (sessionHoldTimerId) window.clearTimeout(sessionHoldTimerId);
         // 응답 없는 채널에 계속 머물러도 배터리를 쓰지 않도록 일정 시간 뒤 일시정지 (세션은 유지됨)
@@ -2299,7 +2317,22 @@
       function pauseMediaSessionHold() {
         if (sessionHoldTimerId) window.clearTimeout(sessionHoldTimerId);
         sessionHoldTimerId = null;
+        sessionHolderWanted = false;
         if (sessionHolder && !sessionHolder.paused) sessionHolder.pause();
+      }
+
+      // 무음 재생이 실제로 시작된 뒤(늦어도 maxWaitMs 뒤) 한 번 실행
+      function afterHolderPlaying(maxWaitMs, fn) {
+        let done = false;
+        const run = function () {
+          if (done) return;
+          done = true;
+          fn();
+        };
+        if (sessionHolder) {
+          sessionHolder.addEventListener('playing', function () { window.setTimeout(run, 100); }, { once: true });
+        }
+        window.setTimeout(run, maxWaitMs);
       }
 
       // 실제 방송이 나오거나 완전히 정지하면 무음 재생을 치움
@@ -2311,10 +2344,152 @@
         setLivePositionState(false);
       }
 
+      // =========================================================================
+      // 7-A2. 통화가 끝나면 라디오 이어 재생 (안드로이드)
+      // 전화가 오면 OS가 Chrome의 소리를 멈추고, 통화가 끝나면 Chrome이 '자기가 멈춘 소리'만 다시 재생함.
+      //  · OS가 멈춘 동안에는 앱이 먼저 재생하지 않음 (통화 위로 라디오가 나오거나 다른 앱 소리를 뺏지 않도록)
+      //  · Chrome이 다시 재생하면(play 이벤트) 끊긴 옛 연결 대신 새로 연결함
+      //  · 차가 전화를 받으며 '정지'를 먼저 보내면 Chrome은 앱이 스스로 멈춘 것으로 보고 다시 틀지 않으므로,
+      //    정지 직후 잠깐 무음을 켜 두고 OS가 그 무음을 멈추는지 봄 → 멈췄다면 전화이므로 끝날 때 이어 재생
+      // =========================================================================
+      const SYSTEM_PAUSE_KEEP_MS = 15000;      // 이보다 짧게 멈췄으면(내비 안내 등) 받아 둔 소리를 그대로 이어 재생
+      const SYSTEM_RESUME_MAX_MS = 60 * 60000; // 이보다 오래 멈췄으면 자동으로 이어 재생하지 않음
+      const CALL_WATCH_MS = 4000;
+      // Chrome 159까지는 블루투스가 끊겨 멈춘 소리도 다음 통화가 끝날 때 다시 재생함.
+      // 하차 직전 '정지'까지 전화로 오해하지 않도록 고쳐진 버전부터만 무음 확인을 사용
+      const CALL_WATCH_MIN_CHROME = 160;
+      let systemPausedAt = 0;          // OS가 소리를 멈춘 시각 (0: 멈춘 상태가 아님)
+      let systemResumeWanted = false;  // 풀리면 라디오를 이어 재생할지
+      let systemResumeFresh = false;   // 멈춘 동안 연결이 끊겨 새로 연결해야 하는지
+      let systemSwapPending = false;   // 풀린 직후 새 연결로 바꾸기 전
+      let systemResumeCheckId = null;
+      let callWatchTimerId = null;
+      let callWatchMuting = false;     // 정지를 눌렀지만 무음이 켜질 때까지 소리만 0으로 둔 짧은 순간
+
+      // true면 지금은 재생·재연결을 하면 안 됨
+      function mustWaitForSystem() {
+        if (systemPausedAt) {
+          systemResumeFresh = true;
+          return true;
+        }
+        return systemSwapPending;
+      }
+
+      // 사용자가 직접 재생·정지하면 위 상태를 모두 지움
+      function clearSystemPause() {
+        systemPausedAt = 0;
+        systemResumeWanted = false;
+        systemResumeFresh = false;
+        systemSwapPending = false;
+        if (systemResumeCheckId) window.clearTimeout(systemResumeCheckId);
+        systemResumeCheckId = null;
+        if (callWatchTimerId) window.clearTimeout(callWatchTimerId);
+        callWatchTimerId = null;
+        finishCallWatchMuting();
+      }
+
+      function finishCallWatchMuting() {
+        if (!callWatchMuting) return;
+        callWatchMuting = false;
+        audio.pause();
+        applyVolume();
+      }
+
+      function canWatchForCall() {
+        const m = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+        return isAndroidDevice() && Boolean(m) && Number(m[1]) >= CALL_WATCH_MIN_CHROME;
+      }
+
+      function startCallWatch() {
+        const holderReady = sessionHolder && !sessionHolder.paused;
+        holdMediaSession();
+        callWatchTimerId = window.setTimeout(function () {
+          callWatchTimerId = null;
+          pauseMediaSessionHold();
+        }, CALL_WATCH_MS);
+        if (holderReady || audio.paused) {
+          audio.pause();
+          return;
+        }
+        // 무음이 켜지기 전에 라디오를 멈추면 그 틈에 온 전화를 놓치므로, 소리부터 끄고 잠시 뒤 멈춤
+        callWatchMuting = true;
+        audio.volume = 0;
+        afterHolderPlaying(500, finishCallWatchMuting);
+      }
+
+      function onSystemPause() {
+        const wasOn = state.playbackState === 'playing' || state.playbackState === 'loading';
+        if (isAndroidDevice() && !systemPausedAt) {
+          const watchingCall = callWatchTimerId !== null;
+          const connected = state.playbackState === 'playing' && reconnectTimerId === null;
+          clearSystemPause();
+          clearReconnectTimer();
+          systemPausedAt = Date.now();
+          systemResumeWanted = wasOn || watchingCall;
+          systemResumeFresh = !connected;
+        }
+        if (!wasOn) return;
+        // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
+        pausedAt = Date.now();
+        lastStopSource = 'external';
+        stopNowPlayingWatcher(false);
+        state.playbackState = 'paused';
+        stopElapsed();
+        setMediaPlaybackState('paused');
+        renderPlayer();
+        renderList();
+      }
+
+      function onSystemResume() {
+        if (!systemPausedAt) return;
+        const pausedFor = Date.now() - systemPausedAt;
+        const wanted = systemResumeWanted;
+        const fresh = systemResumeFresh || pausedFor > SYSTEM_PAUSE_KEEP_MS;
+        clearSystemPause();
+        if (!wanted || !state.currentStation) {
+          // 연결 오류 채널에서 버튼만 붙잡아 두던 중이었음
+          if (state.playbackState === 'error') holdMediaSession();
+          return;
+        }
+        if (pausedFor > SYSTEM_RESUME_MAX_MS) {
+          state.userPaused = true;
+          audio.pause();
+          pauseMediaSessionHold();
+          return;
+        }
+        state.userPaused = false;
+        state.playbackState = 'loading';
+        renderPlayer();
+        renderList();
+
+        if (!fresh) {
+          systemResumeCheckId = window.setTimeout(function () {
+            systemResumeCheckId = null;
+            if (state.playbackState !== 'loading' || reconnectTimerId !== null) return;
+            streamReconnectAttempts = 0;
+            scheduleReconnect(0);
+          }, 6000);
+          return;
+        }
+
+        // 소리가 하나도 없는 순간이 생기면 Chrome이 재생 권한을 다시 요청하다 (화면이 꺼진 상태에서) 거절될 수 있어
+        // 무음을 먼저 켠 다음 새 연결로 바꿈
+        systemSwapPending = true;
+        holdMediaSession();
+        afterHolderPlaying(1000, function () {
+          if (!systemSwapPending) return;
+          systemSwapPending = false;
+          if (state.userPaused || !state.currentStation) return;
+          streamReconnectAttempts = 1; // 통화 직후 첫 연결이 실패해도 다시 시도
+          playStation(state.currentStation, { forcePlay: true, keepReconnectCount: true });
+        });
+      }
+
       function playStation(station, opts) {
         if (!station || !station.url) return;
         const options = opts || {};
         clearPendingAutoResume();
+        clearSystemPause();
         const same = state.currentStation && state.currentStation.id === station.id;
         if (same && !options.forcePlay && state.playbackState === 'playing') {
           pausePlayback();
@@ -2371,6 +2546,7 @@
       }
 
       function handleStreamError() {
+        if (mustWaitForSystem()) return;
         clearReconnectTimer();
         stopNowPlayingWatcher(false);
         state.playbackState = 'error';
@@ -2387,6 +2563,9 @@
         clearPendingAutoResume();
         clearReconnectTimer();
         stopNowPlayingWatcher(false);
+        const watchForCall = source === 'external' && canWatchForCall() &&
+          (state.playbackState === 'playing' || state.playbackState === 'loading');
+        clearSystemPause();
         state.userPaused = true;
         pausedAt = Date.now();
         lastStopSource = source === 'external' ? 'external' : 'user';
@@ -2395,8 +2574,12 @@
           try { hlsInstance.stopLoad(); } catch (e) {}
         }
         // src를 제거하지 않고 pause만 호출해야 잠금화면/알림창 미디어 세션이 유지됨
-        audio.pause();
-        pauseMediaSessionHold();
+        if (watchForCall) {
+          startCallWatch();
+        } else {
+          audio.pause();
+          pauseMediaSessionHold();
+        }
         state.playbackState = 'paused';
         stopElapsed();
         setMediaPlaybackState('paused');
@@ -2408,6 +2591,7 @@
         clearPendingAutoResume();
         clearReconnectTimer();
         stopNowPlayingWatcher(true);
+        clearSystemPause();
         playSessionSeq += 1;
         state.userPaused = true;
         pausedAt = Date.now();
@@ -2436,7 +2620,9 @@
 
         // 오래 멈춰 있었다면(블루투스 해제 후 차량 재연결 등) 버퍼·스트림 주소가 낡았으므로
         // 이어 붙이지 말고 새로 연결 (라이브 방송이라 이어 들을 위치도 의미 없음)
-        if (pausedAt && Date.now() - pausedAt > STALE_RESUME_MS) {
+        const connectionLost = systemResumeFresh;
+        clearSystemPause();
+        if (connectionLost || (pausedAt && Date.now() - pausedAt > STALE_RESUME_MS)) {
           playStation(state.currentStation, { forcePlay: true });
           return;
         }
@@ -2509,6 +2695,8 @@
       }
 
       audio.addEventListener('playing', function () {
+        if (callWatchMuting || systemSwapPending) return;
+        playedSeq = playSessionSeq;
         pausedAt = 0;
         lastStopSource = 'none';
         hiddenLaunchAt = 0;
@@ -2530,18 +2718,20 @@
       });
 
       audio.addEventListener('pause', function () {
-        if (state.userPaused || !state.currentStation) return;
-        if (state.playbackState === 'loading' || state.playbackState === 'error') return;
-        pausedAt = Date.now();
-        lastStopSource = 'external';
-        // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
-        stopNowPlayingWatcher(false);
-        state.playbackState = 'paused';
-        stopElapsed();
-        setMediaPlaybackState('paused');
-        renderPlayer();
-        renderList();
+        // 방송이 끝나거나 연결에 실패해서 멈춘 것은 'ended'·'error'에서 처리
+        if (!state.currentStation || audio.ended || audio.error) return;
+        if (callWatchMuting) {
+          onSystemPause();
+          return;
+        }
+        if (state.userPaused || state.playbackState === 'error') return;
+        // 연결 중에는 앱이 채널을 바꾸며 멈춘 것(주소가 비어 있거나 이미 다시 재생 중)과 구분
+        if (state.playbackState === 'loading' &&
+          (!isAndroidDevice() || !audio.paused || !audio.getAttribute('src'))) return;
+        onSystemPause();
       });
+
+      audio.addEventListener('play', onSystemResume);
 
       audio.addEventListener('waiting', function () {
         if (state.currentStation && !state.userPaused && state.playbackState !== 'paused') {
@@ -2573,15 +2763,16 @@
 
       audio.addEventListener('error', function () {
         if (!audio.getAttribute('src') && !hlsInstance) return;
-        if (state.userPaused) return;
+        if (state.userPaused || mustWaitForSystem()) return;
         if (state.playbackState === 'playing') {
           scheduleReconnect(2000);
         } else {
-          handleStreamError();
+          retryOrFail();
         }
       });
 
       window.addEventListener('online', function () {
+        if (mustWaitForSystem()) return;
         if (!state.userPaused && state.currentStation && (state.playbackState === 'error' || state.playbackState === 'loading' || audio.paused)) {
           streamReconnectAttempts = 0;
           playStation(state.currentStation, { forcePlay: true });
@@ -2694,7 +2885,7 @@
         }
         if (remaining <= 0) {
           clearSleep(false);
-          if (state.playbackState === 'playing' || state.playbackState === 'loading') stopPlayback();
+          if (state.playbackState === 'playing' || state.playbackState === 'loading' || systemPausedAt) stopPlayback();
           state.volume = state.preFadeVolume;
           applyVolume();
           showToast('취침 타이머가 끝나 라디오를 껐어요', 'info');
