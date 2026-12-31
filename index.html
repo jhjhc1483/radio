@@ -263,6 +263,14 @@
             </div>
           </form>
         </div>
+
+        <!-- 소리 기록: 통화 뒤 라디오가 안 돌아올 때 원인 확인용 (이 기기에만 저장) -->
+        <div class="toss-card p-5">
+          <h3 class="text-[16px] font-bold text-tossInk mb-1">소리 기록</h3>
+          <p class="text-[13px] text-tossSub mb-3">통화 뒤 라디오가 안 나오면 이 화면을 캡처해 주세요. 이 폰에만 저장돼요.</p>
+          <p id="sound-log-env" class="text-[11px] font-semibold text-tossInk mb-2"></p>
+          <div id="sound-log" class="text-[11px] leading-[1.6] text-tossSub" style="font-variant-numeric:tabular-nums"></div>
+        </div>
       </section>
 
       <!-- Station List Card (Toss Clean List Layout) -->
@@ -747,7 +755,8 @@
         VOL: 'wavefree_kr_vol_v2',
         LAST_TAB: 'wavefree_kr_last_tab_v2',
         LAST_STATION: 'wavefree_kr_last_station_v2',
-        PLAY_SHORTCUT_AT: 'wavefree_kr_play_shortcut_at_v1'
+        PLAY_SHORTCUT_AT: 'wavefree_kr_play_shortcut_at_v1',
+        SOUND_LOG: 'wavefree_kr_sound_log_v1'
       };
 
       const PERSISTED_TABS = ['home', 'kpop', 'favorites'];
@@ -1529,12 +1538,12 @@
             album: msAlbum,
             artwork: artworks
           });
-          navigator.mediaSession.setActionHandler('play', function () { resumePlayback(); });
+          navigator.mediaSession.setActionHandler('play', function () { logSound('차·알림창: 재생'); resumePlayback(); });
           // 알림창·잠금화면·블루투스(차량 연결 해제 포함)에서 온 정지는 '외부 정지'로 기록
-          navigator.mediaSession.setActionHandler('pause', function () { pausePlayback('external'); });
-          navigator.mediaSession.setActionHandler('stop', function () { stopPlayback('external'); });
-          navigator.mediaSession.setActionHandler('previoustrack', function () { playAdjacent(-1); });
-          navigator.mediaSession.setActionHandler('nexttrack', function () { playAdjacent(1); });
+          navigator.mediaSession.setActionHandler('pause', function () { logSound('차·알림창: 정지'); pausePlayback('external'); });
+          navigator.mediaSession.setActionHandler('stop', function () { logSound('차·알림창: 완전 정지'); stopPlayback('external'); });
+          navigator.mediaSession.setActionHandler('previoustrack', function () { logSound('차·알림창: 이전'); playAdjacent(-1); });
+          navigator.mediaSession.setActionHandler('nexttrack', function () { logSound('차·알림창: 다음'); playAdjacent(1); });
           try { navigator.mediaSession.setActionHandler('seekbackward', null); } catch (e) {}
           try { navigator.mediaSession.setActionHandler('seekforward', null); } catch (e) {}
           try { navigator.mediaSession.setActionHandler('seekto', null); } catch (e) {}
@@ -2109,6 +2118,7 @@
         }
         clearReconnectTimer();
         streamReconnectAttempts += 1;
+        logSound('연결 끊겨 다시 연결 ' + streamReconnectAttempts + '번째');
         const delay = typeof reasonDelayMs === 'number'
           ? reasonDelayMs
           : Math.min(12000, 1500 * streamReconnectAttempts);
@@ -2237,6 +2247,57 @@
         } else {
           startNativePlayback(url, seq, fromAutoResume);
         }
+      }
+
+      // =========================================================================
+      // 7-A1. 소리 기록 (더보기 탭): 언제 누가 소리를 멈추고 다시 틀었는지 이 기기에만 남김
+      // =========================================================================
+      const APP_VERSION = '2026-12-31b';
+      const SOUND_LOG_MAX = 80;
+      const SOUND_LOG_SHOWN = 30;
+      let soundLog = null;
+
+      function logSound(text) {
+        if (!Array.isArray(soundLog)) {
+          const saved = loadStore(KEYS.SOUND_LOG, []);
+          soundLog = Array.isArray(saved) ? saved : [];
+        }
+        soundLog.push([Date.now(), text]);
+        if (soundLog.length > SOUND_LOG_MAX) soundLog = soundLog.slice(-SOUND_LOG_MAX);
+        saveStore(KEYS.SOUND_LOG, soundLog);
+        if (state.activeTab === 'more') renderSoundLog();
+      }
+
+      function renderSoundLog() {
+        const box = document.getElementById('sound-log');
+        const env = document.getElementById('sound-log-env');
+        if (!box || !env) return;
+        const chrome = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+        env.textContent = '앱 ' + APP_VERSION + ' · 크롬 ' + (chrome ? chrome[1] : '아님') +
+          ' · ' + (window.matchMedia('(display-mode: standalone)').matches ? '설치된 앱' : '브라우저') +
+          (usesPlayShortcut() ? ' · 바로 재생 사용' : '');
+        const pad = function (n) { return String(n).padStart(2, '0'); };
+        const rows = (Array.isArray(soundLog) ? soundLog : loadStore(KEYS.SOUND_LOG, [])).slice(-SOUND_LOG_SHOWN).reverse();
+        box.innerHTML = rows.length ? rows.map(function (row) {
+          const d = new Date(row[0]);
+          return '<div>' + pad(d.getDate()) + '일 ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + ' ' + esc(row[1]) + '</div>';
+        }).join('') : '<div>아직 기록이 없어요</div>';
+      }
+
+      function startSoundLog() {
+        logSound('앱 시작' + (document.visibilityState === 'visible' ? '' : ' (화면 꺼짐)'));
+        document.addEventListener('visibilitychange', function () {
+          logSound(document.visibilityState === 'visible' ? '화면에 보임' : '화면에서 사라짐');
+        });
+        document.addEventListener('freeze', function () { logSound('크롬이 앱을 재움'); });
+        document.addEventListener('resume', function () { logSound('크롬이 앱을 깨움'); });
+        // 뒤에 있을 때 타이머는 1분에 한 번까지 느려지므로, 그보다 훨씬 오래 비면 폰이 앱을 재운 것
+        let lastBeat = Date.now();
+        window.setInterval(function () {
+          const gap = Date.now() - lastBeat;
+          lastBeat = Date.now();
+          if (gap > 80000) logSound('앱이 ' + Math.round(gap / 1000) + '초 동안 잠들어 있었음');
+        }, 5000);
       }
 
       // 멈춘 시각: 이보다 오래 멈췄다가 재생하면 스트림을 새로 연결
@@ -2427,6 +2488,7 @@
           systemPausedAt = Date.now();
           systemResumeWanted = wasOn || watchingCall;
           systemResumeFresh = !connected;
+          logSound(watchingCall ? '정지 직후 전화 감지' : '폰이 소리를 멈춤 (전화 등)');
         }
         if (!wasOn) return;
         // 전화 수신, 알림창 일시정지 등 OS/외부 요인으로 일시정지된 경우 UI와 미디어 세션을 동기화
@@ -2445,6 +2507,7 @@
         const pausedFor = Date.now() - systemPausedAt;
         const wanted = systemResumeWanted;
         const fresh = systemResumeFresh || pausedFor > SYSTEM_PAUSE_KEEP_MS;
+        logSound('폰이 소리를 돌려줌 (' + Math.round(pausedFor / 1000) + '초 만에)');
         clearSystemPause();
         if (!wanted || !state.currentStation) {
           // 연결 오류 채널에서 버튼만 붙잡아 두던 중이었음
@@ -2549,6 +2612,7 @@
         if (mustWaitForSystem()) return;
         clearReconnectTimer();
         stopNowPlayingWatcher(false);
+        logSound('연결 실패로 멈춤');
         state.playbackState = 'error';
         stopElapsed();
         holdMediaSession();
@@ -2673,8 +2737,10 @@
           return;
         }
         if (state.playbackState === 'playing' || state.playbackState === 'loading') {
+          logSound('앱 버튼: 정지');
           pausePlayback();
         } else {
+          logSound('앱 버튼: 재생');
           resumePlayback();
         }
       }
@@ -2696,6 +2762,7 @@
 
       audio.addEventListener('playing', function () {
         if (callWatchMuting || systemSwapPending) return;
+        if (state.playbackState !== 'playing') logSound('라디오 나옴: ' + (state.currentStation ? state.currentStation.name : ''));
         playedSeq = playSessionSeq;
         pausedAt = 0;
         lastStopSource = 'none';
@@ -3055,6 +3122,7 @@
         sectionFilter.classList.toggle('hidden', !showFilter);
         homeCategoryBar.classList.toggle('hidden', state.activeTab !== 'home');
         sectionMore.classList.toggle('hidden', state.activeTab !== 'more');
+        if (state.activeTab === 'more') renderSoundLog();
 
         if (state.activeTab === 'home') {
           listHeading.textContent = '한국 실시간 라디오';
@@ -3433,6 +3501,7 @@
         renderTabs();
 
         const launch = readLaunchParams();
+        startSoundLog();
 
         // 앱을 실행하면 항상 바로 재생 (루틴의 "앱 열기"만으로 음악이 나오도록)
         // 마지막 채널 → 즐겨찾기 첫 채널 → 기본 첫 채널 순으로 선택
