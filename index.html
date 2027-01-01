@@ -2252,7 +2252,7 @@
       // =========================================================================
       // 7-A1. 소리 기록 (더보기 탭): 언제 누가 소리를 멈추고 다시 틀었는지 이 기기에만 남김
       // =========================================================================
-      const APP_VERSION = '2027-01-01';
+      const APP_VERSION = '2027-01-01b';
       const SOUND_LOG_MAX = 80;
       const SOUND_LOG_SHOWN = 30;
       let soundLog = null;
@@ -2443,6 +2443,20 @@
       let systemAwakeTimerId = null;
       let awakeSignal = null;          // 통화 중 앱이 잠들지 않게 내는 들리지 않는 신호
       let awakeSignalCheckId = null;
+      // 통화가 끝나 소리를 돌려받아도 그사이 차에서 내렸으면 폰 스피커로 라디오가 나오므로, 먼저 소리가 나가는 곳을 확인함.
+      // 웹앱은 연결된 기기를 볼 수 없지만, 블루투스는 소리가 늦게 나와(보통 0.15초 이상) 지연 시간으로 구분할 수 있음
+      const ROUTE_BT_LATENCY = 0.1;            // 라디오가 나올 때 이보다 늦었으면 블루투스로 듣던 것
+      const ROUTE_KEPT_RATIO = 0.6;            // 돌려받은 뒤에도 그때의 이 비율 이상 늦으면 아직 블루투스
+      const ROUTE_CHECK_MS = 9000;             // 통화 뒤 차 블루투스로 소리가 돌아오는 데 걸리는 시간을 기다림
+      const ROUTE_MEASURE_MS = 3000;
+      const ROUTE_FIRST_MEASURE_MS = 12000;
+      const ROUTE_SECOND_MEASURE_MS = 45000;   // 앱이 먼저 켜지고 차가 늦게 연결되는 경우
+      const ROUTE_MEASURE_EVERY_MS = 3 * 60000;
+      let routeLatency = 0;            // 라디오가 나오던 곳의 소리 지연(초). 0: 모름
+      let routeLoggedLatency = 0;
+      let routeProbe = null;
+      let routeMeasureTimerId = null;
+      let routeChecking = false;       // 소리를 0으로 두고 소리가 나가는 곳을 확인하는 중
       let callWatchTimerId = null;
       let callWatchMuting = false;     // 정지를 눌렀지만 무음이 켜질 때까지 소리만 0으로 둔 짧은 순간
 
@@ -2455,11 +2469,11 @@
         return systemSwapPending;
       }
 
-      function openAwakeSignal() {
+      function openSignalContext(latencyHint) {
         const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
+        if (!Ctx) return null;
         try {
-          const ctx = new Ctx({ latencyHint: 'playback' });
+          const ctx = new Ctx({ latencyHint: latencyHint });
           const source = ctx.createConstantSource();
           const gain = ctx.createGain();
           gain.gain.setValueAtTime(0, ctx.currentTime);
@@ -2467,18 +2481,128 @@
           source.connect(gain);
           gain.connect(ctx.destination);
           source.start();
-          awakeSignal = { ctx: ctx, lastTime: -1 };
           if (ctx.state !== 'running') ctx.resume().catch(function () {});
+          return ctx;
         } catch (err) {
-          awakeSignal = null;
+          return null;
         }
+      }
+
+      function closeSignalContext(ctx) {
+        try { ctx.close().catch(function () {}); } catch (err) {}
+      }
+
+      function openAwakeSignal() {
+        const ctx = openSignalContext('playback');
+        awakeSignal = ctx ? { ctx: ctx, lastTime: -1 } : null;
       }
 
       function closeAwakeSignal() {
         if (!awakeSignal) return;
         const ctx = awakeSignal.ctx;
         awakeSignal = null;
-        try { ctx.close().catch(function () {}); } catch (err) {}
+        closeSignalContext(ctx);
+      }
+
+      function stopRouteProbe() {
+        if (!routeProbe) return;
+        window.clearInterval(routeProbe.timerId);
+        if (routeProbe.ctx) closeSignalContext(routeProbe.ctx);
+        routeProbe = null;
+      }
+
+      // 지금 소리가 나가는 곳의 지연(초)을 잼. enoughAt 이상이 이어지면 바로 끝내고, 아니면 maxMs 뒤 마지막 값을 알려 줌
+      function probeRoute(maxMs, enoughAt, done) {
+        stopRouteProbe();
+        const startedAt = Date.now();
+        const probe = { ctx: openSignalContext('interactive'), timerId: null, openedAt: startedAt };
+        let recent = [];
+        routeProbe = probe;
+        probe.timerId = window.setInterval(function () {
+          const now = Date.now();
+          const latency = probe.ctx ? Number(probe.ctx.outputLatency) || 0 : 0;
+          // 막 켠 직후의 값은 정확하지 않아 버림
+          if (latency > 0 && now - probe.openedAt > 500) recent = recent.concat(latency).slice(-3);
+          const enough = enoughAt > 0 && recent.length >= 2 &&
+            recent.slice(-2).every(function (v) { return v >= enoughAt; });
+          if (enough || now - startedAt >= maxMs) {
+            stopRouteProbe();
+            const sorted = recent.slice().sort(function (a, b) { return a - b; });
+            done(sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0, enough);
+            return;
+          }
+          // 소리 길이 바뀌면 켜 둔 측정기가 옛 길에 남을 수 있어 새로 켬
+          if (now - probe.openedAt > 2500 && maxMs - (now - startedAt) > 1200) {
+            if (probe.ctx) closeSignalContext(probe.ctx);
+            probe.ctx = openSignalContext('interactive');
+            probe.openedAt = now;
+          }
+        }, 200);
+      }
+
+      // 라디오가 나오는 동안 가끔 지연을 재 둠 (통화가 끝난 뒤 비교할 기준)
+      function scheduleRouteMeasure(delayMs) {
+        if (routeMeasureTimerId) window.clearTimeout(routeMeasureTimerId);
+        routeMeasureTimerId = null;
+        if (!isAndroidDevice()) return;
+        routeMeasureTimerId = window.setTimeout(function () {
+          routeMeasureTimerId = null;
+          if (state.playbackState !== 'playing' || audio.paused || routeProbe) return;
+          probeRoute(ROUTE_MEASURE_MS, 0, function (latency) {
+            if (latency > 0) {
+              routeLatency = latency;
+              if (!routeLoggedLatency || Math.abs(latency - routeLoggedLatency) > Math.max(0.05, routeLoggedLatency * 0.4)) {
+                routeLoggedLatency = latency;
+                logSound('소리 지연 ' + Math.round(latency * 1000) + 'ms (' + (latency >= ROUTE_BT_LATENCY ? '블루투스' : '폰 스피커') + '로 보임)');
+              }
+            }
+            scheduleRouteMeasure(delayMs === ROUTE_FIRST_MEASURE_MS ? ROUTE_SECOND_MEASURE_MS : ROUTE_MEASURE_EVERY_MS);
+          });
+        }, delayMs);
+      }
+
+      function stopRouteMeasure() {
+        if (routeMeasureTimerId) window.clearTimeout(routeMeasureTimerId);
+        routeMeasureTimerId = null;
+        stopRouteProbe();
+      }
+
+      function endRouteCheck() {
+        if (!routeChecking) return;
+        routeChecking = false;
+        stopRouteProbe();
+        applyVolume();
+      }
+
+      // 블루투스로 듣던 중이었으면 소리를 끈 채 확인하고, 아직 블루투스일 때만 onKept 실행
+      function checkRouteThen(onKept) {
+        if (routeLatency < ROUTE_BT_LATENCY) {
+          onKept(false);
+          return;
+        }
+        const before = routeLatency;
+        routeChecking = true;
+        systemSwapPending = true;
+        audio.volume = 0;
+        holdMediaSession();
+        probeRoute(ROUTE_CHECK_MS, before * ROUTE_KEPT_RATIO, function (latency, kept) {
+          if (!routeChecking) return;
+          const ms = Math.round(before * 1000) + '→' + Math.round(latency * 1000) + 'ms';
+          // 지연을 못 재면 판단할 수 없으므로 전처럼 이어 재생
+          if (kept || !latency) {
+            logSound((kept ? '아직 블루투스라 이어 재생' : '소리 지연을 재지 못해 이어 재생') + ' (' + ms + ')');
+            systemSwapPending = false;
+            endRouteCheck();
+            onKept(true);
+            return;
+          }
+          logSound('블루투스가 끊겨 있어 다시 켜지 않음 (' + ms + ')');
+          routeLatency = latency;
+          routeLoggedLatency = latency;
+          audio.pause(); // 소리 크기를 되돌리기 전에 먼저 멈춤
+          pausePlayback();
+          lastStopSource = 'external';
+        });
       }
 
       function startAwakeSignal() {
@@ -2522,6 +2646,8 @@
         systemResumeWanted = false;
         systemResumeFresh = false;
         systemSwapPending = false;
+        endRouteCheck();
+        stopRouteMeasure();
         if (systemResumeCheckId) window.clearTimeout(systemResumeCheckId);
         systemResumeCheckId = null;
         if (systemAwakeTimerId) window.clearTimeout(systemAwakeTimerId);
@@ -2613,8 +2739,16 @@
         state.playbackState = 'loading';
         renderPlayer();
         renderList();
+        checkRouteThen(function (checked) { continueAfterSystemPause(fresh, checked); });
+      }
 
+      function continueAfterSystemPause(fresh, checked) {
         if (!fresh) {
+          // 확인하는 동안 이미 소리가 나오고 있었으면 'playing' 이벤트가 다시 오지 않음
+          if (checked && !audio.paused && audio.readyState >= 3) {
+            onRadioPlaying();
+            return;
+          }
           systemResumeCheckId = window.setTimeout(function () {
             systemResumeCheckId = null;
             if (state.playbackState !== 'loading' || reconnectTimerId !== null) return;
@@ -2849,7 +2983,7 @@
         playStation(list[nextIdx], { forcePlay: true });
       }
 
-      audio.addEventListener('playing', function () {
+      function onRadioPlaying() {
         if (callWatchMuting || systemSwapPending) return;
         if (state.playbackState !== 'playing') logSound('라디오 나옴: ' + (state.currentStation ? state.currentStation.name : ''));
         playedSeq = playSessionSeq;
@@ -2869,9 +3003,12 @@
         startNowPlayingWatcher(state.currentStation);
         updateMediaSession(state.currentStation);
         setMediaPlaybackState('playing');
+        scheduleRouteMeasure(ROUTE_FIRST_MEASURE_MS);
         renderPlayer();
         renderList();
-      });
+      }
+
+      audio.addEventListener('playing', onRadioPlaying);
 
       audio.addEventListener('pause', function () {
         // 방송이 끝나거나 연결에 실패해서 멈춘 것은 'ended'·'error'에서 처리
