@@ -2252,7 +2252,7 @@
       // =========================================================================
       // 7-A1. 소리 기록 (더보기 탭): 언제 누가 소리를 멈추고 다시 틀었는지 이 기기에만 남김
       // =========================================================================
-      const APP_VERSION = '2026-12-31c';
+      const APP_VERSION = '2027-01-01';
       const SOUND_LOG_MAX = 80;
       const SOUND_LOG_SHOWN = 30;
       let soundLog = null;
@@ -2426,6 +2426,10 @@
       // 멈춘 소리만 남으면 Chrome이 '재생 중' 표시를 내리고, 그러면 안드로이드가 통화 중에 Chrome을 재워
       // 통화가 끝나도 깨어나지 못함 → 이 시간 동안은 '재생 중'으로 알려 깨어 있게 함
       const SYSTEM_PAUSE_AWAKE_MS = 20 * 60000;
+      // Chrome도 화면 뒤에 있는 앱은 소리가 멈추고 90초가 지나면 재움. 완전한 무음은 소리로 치지 않으므로(기준 -72dB)
+      // 그 바로 위의 변하지 않는 신호(-60dB 직류)를 냄. 떨림이 없어 귀에는 들리지 않고, Web Audio라 통화나 다른 앱 소리를 뺏지 않음
+      const AWAKE_SIGNAL_LEVEL = 0.001;
+      const AWAKE_SIGNAL_CHECK_MS = 20000;
       const SYSTEM_SWAP_WAIT_MS = 10000;
       const CALL_WATCH_MS = 4000;
       // Chrome 159까지는 블루투스가 끊겨 멈춘 소리도 다음 통화가 끝날 때 다시 재생함.
@@ -2437,6 +2441,8 @@
       let systemSwapPending = false;   // 풀린 직후 새 연결로 바꾸기 전
       let systemResumeCheckId = null;
       let systemAwakeTimerId = null;
+      let awakeSignal = null;          // 통화 중 앱이 잠들지 않게 내는 들리지 않는 신호
+      let awakeSignalCheckId = null;
       let callWatchTimerId = null;
       let callWatchMuting = false;     // 정지를 눌렀지만 무음이 켜질 때까지 소리만 0으로 둔 짧은 순간
 
@@ -2449,10 +2455,62 @@
         return systemSwapPending;
       }
 
+      function openAwakeSignal() {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        try {
+          const ctx = new Ctx({ latencyHint: 'playback' });
+          const source = ctx.createConstantSource();
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(AWAKE_SIGNAL_LEVEL, ctx.currentTime + 0.3);
+          source.connect(gain);
+          gain.connect(ctx.destination);
+          source.start();
+          awakeSignal = { ctx: ctx, lastTime: -1 };
+          if (ctx.state !== 'running') ctx.resume().catch(function () {});
+        } catch (err) {
+          awakeSignal = null;
+        }
+      }
+
+      function closeAwakeSignal() {
+        if (!awakeSignal) return;
+        const ctx = awakeSignal.ctx;
+        awakeSignal = null;
+        try { ctx.close().catch(function () {}); } catch (err) {}
+      }
+
+      function startAwakeSignal() {
+        stopAwakeSignal();
+        openAwakeSignal();
+        let logged = false;
+        // 통화로 소리 길이 바뀌며 신호가 끊길 수 있어, 멈춰 있으면 다시 켬
+        awakeSignalCheckId = window.setInterval(function () {
+          const ctx = awakeSignal && awakeSignal.ctx;
+          if (ctx && ctx.state === 'running' && ctx.currentTime > awakeSignal.lastTime) {
+            awakeSignal.lastTime = ctx.currentTime;
+            return;
+          }
+          if (!logged) logSound('깨어 있기 신호를 다시 켬' + (ctx ? ' (' + ctx.state + ')' : ''));
+          logged = true;
+          closeAwakeSignal();
+          openAwakeSignal();
+        }, AWAKE_SIGNAL_CHECK_MS);
+      }
+
+      function stopAwakeSignal() {
+        if (awakeSignalCheckId) window.clearInterval(awakeSignalCheckId);
+        awakeSignalCheckId = null;
+        closeAwakeSignal();
+      }
+
       function keepAwakeForSystemResume() {
         setMediaPlaybackState('playing');
+        startAwakeSignal();
         systemAwakeTimerId = window.setTimeout(function () {
           systemAwakeTimerId = null;
+          stopAwakeSignal();
           logSound('오래 멈춰 있어 기다리기를 끝냄');
           setMediaPlaybackState('paused');
         }, SYSTEM_PAUSE_AWAKE_MS);
@@ -2468,6 +2526,7 @@
         systemResumeCheckId = null;
         if (systemAwakeTimerId) window.clearTimeout(systemAwakeTimerId);
         systemAwakeTimerId = null;
+        stopAwakeSignal();
         if (callWatchTimerId) window.clearTimeout(callWatchTimerId);
         callWatchTimerId = null;
         finishCallWatchMuting();
